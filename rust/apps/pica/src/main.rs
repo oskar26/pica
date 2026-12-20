@@ -2,6 +2,8 @@
 
 mod article;
 mod blocks;
+mod diff;
+mod export;
 mod i18n;
 mod preview;
 mod store;

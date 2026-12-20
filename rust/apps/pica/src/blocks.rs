@@ -443,7 +443,7 @@ pub fn editable(block: &Block) -> bool {
         "core/list" | "core/quote" | "core/pullquote" | "core/list-item" => {
             !has_real_inner_blocks(block)
         }
-        "core/separator" | "core/spacer" => true,
+        "core/separator" | "core/spacer" | "core/image" => true,
         other => is_editable_name(other),
     }
 }
@@ -493,6 +493,7 @@ pub enum NewBlockKind {
     Verse,
     Preformatted,
     Code,
+    Image,
     Separator,
     Spacer,
 }
@@ -509,6 +510,7 @@ pub const INSERTER_KINDS: &[NewBlockKind] = &[
     NewBlockKind::Verse,
     NewBlockKind::Preformatted,
     NewBlockKind::Code,
+    NewBlockKind::Image,
     NewBlockKind::Separator,
     NewBlockKind::Spacer,
 ];
@@ -527,6 +529,7 @@ impl NewBlockKind {
             NewBlockKind::Verse => if english { "Verse" } else { "Vers" },
             NewBlockKind::Preformatted => if english { "Preformatted" } else { "Vorformatiert" },
             NewBlockKind::Code => if english { "Code" } else { "Code" },
+            NewBlockKind::Image => if english { "Image" } else { "Bild" },
             NewBlockKind::Separator => if english { "Divider" } else { "Trennlinie" },
             NewBlockKind::Spacer => if english { "Spacer" } else { "Abstand" },
         }
@@ -575,6 +578,10 @@ impl NewBlockKind {
             NewBlockKind::Code => {
                 block.name = "core/code".into();
                 block.inner_html = String::new();
+            }
+            NewBlockKind::Image => {
+                block.name = "core/image".into();
+                block.inner_html = "<figure class=\"wp-block-image\"><img src=\"\" alt=\"\"/><figcaption></figcaption></figure>".into();
             }
             NewBlockKind::Separator => {
                 block.name = "core/separator".into();
@@ -1218,6 +1225,7 @@ fn serialize_block(block: &Block) -> String {
             };
             wrap_block(&block.name, attrs, &content)
         }
+        "core/image" => wrap_block(&block.name, attrs, inner),
         "core/freeform" => wrap_block(&block.name, attrs, inner),
         _ => block.raw.clone(),
     }
@@ -1326,6 +1334,373 @@ pub fn has_footnotes(blocks: &[Block]) -> bool {
         }
     }
     false
+}
+
+// ---------------------------------------------------------------------------
+// Inline formatting
+// ---------------------------------------------------------------------------
+
+/// Inline formats Pica can apply to a text selection. Offsets are character
+/// indices into the block's plain text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InlineKind {
+    Bold,
+    Italic,
+    Strike,
+    Link { url: String },
+    Mark,
+    Code,
+    Sup,
+    Sub,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineFormat {
+    pub start: usize,
+    pub end: usize,
+    pub kind: InlineKind,
+}
+
+fn decode_entities(text: &str) -> String {
+    text.replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn attr_from_tag(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{name}=");
+    let pos = lower.find(&needle)?;
+    let rest = &tag[pos + needle.len()..];
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    rest[1..].split(quote).next().map(decode_entities)
+}
+
+/// Split inline HTML into plain text and character-indexed formats.
+pub fn parse_inline(html: &str) -> (String, Vec<InlineFormat>) {
+    let mut text = String::new();
+    let mut text_len = 0usize;
+    let mut stack: Vec<(String, Option<String>, usize)> = Vec::new();
+    let mut formats = Vec::new();
+    let mut rest = html;
+    while let Some(lt) = rest.find('<') {
+        let before = &rest[..lt];
+        text.push_str(&decode_entities(before));
+        text_len += decode_entities(before).chars().count();
+        // redo count carefully
+        rest = &rest[lt..];
+        let Some(gt) = rest.find('>') else {
+            text.push_str(&decode_entities(rest));
+            break;
+        };
+        let tag = &rest[..=gt];
+        let inner = tag[1..tag.len() - 1].trim();
+        rest = &rest[gt + 1..];
+        if inner.starts_with('/') {
+            let name = inner[1..].trim().to_ascii_lowercase();
+            if let Some(pos) = stack.iter().rposition(|(n, _, _)| *n == name) {
+                let (n, extra, start) = stack.remove(pos);
+                let kind = match n.as_str() {
+                    "strong" | "b" => Some(InlineKind::Bold),
+                    "em" | "i" => Some(InlineKind::Italic),
+                    "s" | "del" | "strike" => Some(InlineKind::Strike),
+                    "a" => Some(InlineKind::Link { url: extra.unwrap_or_default() }),
+                    "mark" => Some(InlineKind::Mark),
+                    "code" => Some(InlineKind::Code),
+                    "sup" => Some(InlineKind::Sup),
+                    "sub" => Some(InlineKind::Sub),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    if text_len > start {
+                        formats.push(InlineFormat { start, end: text_len, kind });
+                    }
+                }
+            }
+        } else {
+            let self_closing = inner.ends_with('/');
+            let name = inner
+                .trim_end_matches('/')
+                .split(|c: char| c.is_whitespace())
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if name == "br" {
+                text.push('\n');
+                text_len += 1;
+            } else if !self_closing {
+                let extra = if name == "a" { attr_from_tag(tag, "href") } else { None };
+                stack.push((name, extra, text_len));
+            }
+        }
+    }
+    if !rest.is_empty() {
+        let tail = decode_entities(rest);
+        text_len += tail.chars().count();
+        text.push_str(&tail);
+    }
+    let _ = text_len;
+    (text, formats)
+}
+
+fn open_tag(kind: &InlineKind) -> &'static str {
+    match kind {
+        InlineKind::Bold => "<strong>",
+        InlineKind::Italic => "<em>",
+        InlineKind::Strike => "<s>",
+        InlineKind::Link { .. } => "<a>",
+        InlineKind::Mark => "<mark>",
+        InlineKind::Code => "<code>",
+        InlineKind::Sup => "<sup>",
+        InlineKind::Sub => "<sub>",
+    }
+}
+
+fn close_tag(kind: &InlineKind) -> &'static str {
+    match kind {
+        InlineKind::Bold => "</strong>",
+        InlineKind::Italic => "</em>",
+        InlineKind::Strike => "</s>",
+        InlineKind::Link { .. } => "</a>",
+        InlineKind::Mark => "</mark>",
+        InlineKind::Code => "</code>",
+        InlineKind::Sup => "</sup>",
+        InlineKind::Sub => "</sub>",
+    }
+}
+
+/// Build inline HTML from plain text and character-indexed formats.
+pub fn serialize_inline(text: &str, formats: &[InlineFormat]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let mut bounds: Vec<usize> = vec![0, n];
+    for f in formats {
+        if f.start < f.end && f.end <= n {
+            bounds.push(f.start);
+            bounds.push(f.end);
+        }
+    }
+    bounds.sort_unstable();
+    bounds.dedup();
+
+    let active = |at: usize| -> Vec<&InlineFormat> {
+        let mut list: Vec<&InlineFormat> = formats
+            .iter()
+            .filter(|f| f.start <= at && at < f.end && f.start < f.end && f.end <= n)
+            .collect();
+        list.sort_by_key(|f| f.start);
+        list
+    };
+    let mut out = String::new();
+    for pair in bounds.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if a >= b {
+            continue;
+        }
+        let seg: String = chars[a..b].iter().collect();
+        let escaped = escape_html(&seg);
+        let mut open = active(a);
+        for f in &open {
+            if let InlineKind::Link { url } = &f.kind {
+                out.push_str("<a href=\"");
+                out.push_str(&escape_html(url));
+                out.push_str("\">");
+            } else {
+                out.push_str(open_tag(&f.kind));
+            }
+        }
+        out.push_str(&escaped);
+        while let Some(f) = open.pop() {
+            out.push_str(close_tag(&f.kind));
+        }
+    }
+    out
+}
+
+/// Inline markup of a text block without its block wrapper.
+pub fn raw_inner(block: &Block) -> String {
+    match block.name.as_str() {
+        "core/paragraph" => strip_outer(&block.inner_html, "p"),
+        "core/heading" => {
+            let level = block.attr_i64("level").unwrap_or(2).clamp(1, 6);
+            strip_outer(&block.inner_html, &format!("h{level}"))
+        }
+        "core/list-item" => strip_outer(&block.inner_html, "li"),
+        "core/verse" | "core/preformatted" => strip_outer(&block.inner_html, "pre"),
+        "core/code" => {
+            let body = strip_outer(&block.inner_html, "pre");
+            strip_outer(&body, "code")
+        }
+        _ => block.inner_html.clone(),
+    }
+}
+
+/// Replace a text block's inline markup. Marks the block dirty.
+pub fn set_raw_inner(block: &mut Block, html: &str) {
+    if !editable(block) {
+        return;
+    }
+    block.inner_html = html.to_string();
+    block.dirty = true;
+}
+
+/// True for blocks whose text is edited as inline-formatted text.
+pub fn inline_editable(block: &Block) -> bool {
+    matches!(block.name.as_str(), "core/paragraph" | "core/heading")
+        && !block.locked
+}
+
+// ---------------------------------------------------------------------------
+// Image block fields
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImageFields {
+    pub id: i64,
+    pub url: String,
+    pub alt: String,
+    pub caption: String,
+    pub credit_creator: String,
+    pub credit_origin: String,
+    pub credit_license: String,
+    pub credit_link: String,
+}
+
+pub fn image_credit_line(creator: &str, origin: &str, license: &str) -> String {
+    let creator = creator.trim();
+    let origin = origin.trim();
+    let license = license.trim();
+    let mut line = String::new();
+    if !creator.is_empty() {
+        line.push_str("Foto: ");
+        line.push_str(creator);
+    }
+    if !origin.is_empty() {
+        if line.is_empty() {
+            line.push_str(origin);
+        } else {
+            line.push_str(" / ");
+            line.push_str(origin);
+        }
+    }
+    if !license.is_empty() {
+        if line.is_empty() {
+            line.push_str(license);
+        } else {
+            line.push_str(", ");
+            line.push_str(license);
+        }
+    }
+    line
+}
+
+pub fn image_fields(block: &Block) -> ImageFields {
+    let html = &block.inner_html;
+    let lower = html.to_ascii_lowercase();
+    let mut fields = ImageFields {
+        id: block.attr_i64("id").unwrap_or(0),
+        ..ImageFields::default()
+    };
+    if let Some(pos) = lower.find("<img") {
+        let end = html[pos..].find('>').map(|e| pos + e + 1).unwrap_or(html.len());
+        let tag = &html[pos..end];
+        fields.url = attr_from_tag(tag, "src").unwrap_or_default();
+        fields.alt = attr_from_tag(tag, "alt").unwrap_or_default();
+        if fields.id == 0 {
+            if let Some(cls) = attr_from_tag(tag, "class") {
+                for part in cls.split_whitespace() {
+                    if let Some(num) = part.strip_prefix("wp-image-") {
+                        fields.id = num.parse().unwrap_or(0);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(pos) = lower.find("<figcaption") {
+        if let Some(gt) = html[pos..].find('>') {
+            let start = pos + gt + 1;
+            if let Some(end_off) = html[start..].to_ascii_lowercase().find("</figcaption>") {
+                let inner = &html[start..start + end_off];
+                let mut caption = inner.to_string();
+                if let Some(mark_pos) = inner.to_ascii_lowercase().find("<span") {
+                    if let Some(mark_end) = inner[mark_pos..].find("</span>") {
+                        let span_end = mark_pos + mark_end + 7;
+                        let span = &inner[mark_pos..span_end];
+                        let text = plain_text(span);
+                        // "Foto: Name / Herkunft, Lizenz"
+                        let line = text.trim();
+                        let line = line.strip_prefix("Foto:").unwrap_or(line).trim();
+                        let (names, license) = match line.rsplit_once(", ") {
+                            Some((a, b)) => (a, Some(b)),
+                            None => (line, None),
+                        };
+                        let (creator, origin) = match names.split_once(" / ") {
+                            Some((a, b)) => (a, Some(b)),
+                            None => (names, None),
+                        };
+                        fields.credit_creator = creator.trim().to_string();
+                        fields.credit_origin = origin.unwrap_or("").trim().to_string();
+                        fields.credit_license = license.unwrap_or("").trim().to_string();
+                        caption = format!("{}{}", &inner[..mark_pos], &inner[span_end..]);
+                    }
+                }
+                fields.caption = plain_text(&caption).trim().to_string();
+            }
+        }
+    }
+    fields
+}
+
+/// Rebuild the figure markup from the dialog fields and mark the block dirty.
+pub fn set_image_fields(block: &mut Block, fields: &ImageFields) {
+    if block.name != "core/image" {
+        return;
+    }
+    let mut img_attrs = String::from(" src=\"");
+    img_attrs.push_str(&escape_html(&fields.url));
+    img_attrs.push_str("\" alt=\"");
+    img_attrs.push_str(&escape_html(&fields.alt));
+    img_attrs.push('"');
+    if fields.id > 0 {
+        img_attrs.push_str(&format!(" class=\"wp-image-{}\"", fields.id));
+    }
+    let credit = image_credit_line(
+        &fields.credit_creator,
+        &fields.credit_origin,
+        &fields.credit_license,
+    );
+    let mut caption = escape_html(fields.caption.trim());
+    if !credit.is_empty() {
+        caption.push_str(&format!(
+            "<span class=\"bildnachweis\">{}</span>",
+            escape_html(&credit)
+        ));
+    }
+    let html = format!(
+        "<figure class=\"wp-block-image\"><img{img_attrs}/><figcaption>{caption}</figcaption></figure>"
+    );
+    if fields.id > 0 {
+        block.attrs.insert("id".into(), Value::from(fields.id));
+    } else {
+        block.attrs.remove("id");
+    }
+    block.inner_html = html;
+    block.dirty = true;
+}
+
+/// True when an image block carries a credit line (attr or markup).
+pub fn image_has_credit(block: &Block) -> bool {
+    let f = image_fields(block);
+    !image_credit_line(&f.credit_creator, &f.credit_origin, &f.credit_license).is_empty()
+        || block.inner_html.to_ascii_lowercase().contains("bildnachweis")
+        || block.inner_html.to_ascii_lowercase().contains("foto:")
 }
 
 #[cfg(test)]
@@ -1483,6 +1858,61 @@ mod tests {
         let open = comment_open("core/paragraph", &attrs);
         assert!(open.contains("\\u002d\\u002d"), "{open}");
         assert!(!open.contains("--b"));
+    }
+
+    #[test]
+    fn inline_parse_and_serialize_round_trip() {
+        let html = "Hallo <strong>fett</strong> und <a href=\"https://x.example\">Link</a> Ende.";
+        let (text, formats) = parse_inline(html);
+        assert_eq!(text, "Hallo fett und Link Ende.");
+        assert_eq!(formats.len(), 2);
+        let out = serialize_inline(&text, &formats);
+        assert!(out.contains("<strong>fett</strong>"), "{out}");
+        assert!(out.contains("<a href=\"https://x.example\">Link</a>"), "{out}");
+        let (text2, formats2) = parse_inline(&out);
+        assert_eq!(text2, text);
+        assert_eq!(formats2.len(), 2);
+    }
+
+    #[test]
+    fn inline_overlapping_formats_serialize_cleanly() {
+        let (text, mut formats) = parse_inline("alpha <strong>beta</strong> gamma");
+        assert_eq!(text, "alpha beta gamma");
+        formats.push(InlineFormat { start: 6, end: 10, kind: InlineKind::Mark });
+        let out = serialize_inline(&text, &formats);
+        assert!(out.contains("<strong>") && out.contains("<mark>beta</mark>"), "{out}");
+        let (text2, formats2) = parse_inline(&out);
+        assert_eq!(text2, text);
+        assert!(formats2.iter().any(|f| f.kind == InlineKind::Bold));
+    }
+
+    #[test]
+    fn image_fields_round_trip() {
+        let mut block = Block { name: "core/image".into(), ..Block::default() };
+        let fields = ImageFields {
+            id: 42,
+            url: "https://example.org/a.jpg".into(),
+            alt: "Szene".into(),
+            caption: "Die Mensa".into(),
+            credit_creator: "Mara Klein".into(),
+            credit_origin: "Wikimedia Commons".into(),
+            credit_license: "CC BY-SA 4.0".into(),
+            credit_link: String::new(),
+        };
+        set_image_fields(&mut block, &fields);
+        let parsed = image_fields(&block);
+        assert_eq!(parsed.id, 42);
+        assert_eq!(parsed.url, fields.url);
+        assert_eq!(parsed.alt, "Szene");
+        assert_eq!(parsed.caption, "Die Mensa");
+        assert_eq!(parsed.credit_creator, "Mara Klein");
+        assert_eq!(parsed.credit_origin, "Wikimedia Commons");
+        assert_eq!(parsed.credit_license, "CC BY-SA 4.0");
+        assert!(block.inner_html.contains("wp-image-42"));
+        assert!(block.inner_html.contains("bildnachweis"));
+        assert!(image_has_credit(&block));
+        let out = serialize_blocks(&[block]);
+        assert!(out.starts_with("<!-- wp:image {\"id\":42} -->"));
     }
 
     #[test]

@@ -49,6 +49,51 @@ pub fn canonical_credit_line(credit: &ImageCredit) -> String {
     line
 }
 
+/// One entry of the WordPress footnotes meta, edited in the Quellen tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub who: String,
+    #[serde(default)]
+    pub link: String,
+    #[serde(default)]
+    pub retrieved: String,
+}
+
+/// A post status as WordPress reports it (PublishPress statuses included).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusOption {
+    pub slug: String,
+    pub name: String,
+}
+
+/// The five workflow groups of the left rail, in rail order.
+pub const RAIL_GROUPS: &[&str] = &["idea", "draft", "pending", "approved", "publish"];
+
+pub fn rail_group_label(slug: &str, english: bool) -> String {
+    match slug {
+        "idea" => if english { "Ideas" } else { "Ideen" }.into(),
+        "draft" => if english { "In progress" } else { "In Arbeit" }.into(),
+        "pending" => if english { "In review" } else { "Zur Prüfung" }.into(),
+        "approved" => if english { "Approved" } else { "Freigeben" }.into(),
+        "publish" => if english { "Published" } else { "Veröffentlicht" }.into(),
+        other => other.to_string(),
+    }
+}
+
+pub fn status_label_in(slug: &str, catalog: &[StatusOption], english: bool) -> String {
+    if let Some(found) = catalog.iter().find(|s| s.slug == slug) {
+        if !found.name.is_empty() {
+            return found.name.clone();
+        }
+    }
+    status_label(slug, english)
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Article {
     #[serde(default)]
@@ -90,6 +135,18 @@ pub struct Article {
     pub conflict_copy: bool,
     #[serde(default)]
     pub pending_upload: bool,
+    /// WordPress footnotes meta, shown and edited in the Quellen tab.
+    #[serde(default)]
+    pub sources: Vec<Source>,
+    /// PublishPress Series term ids.
+    #[serde(default)]
+    pub series_ids: Vec<i64>,
+    /// PublishPress Authors term ids (stored in meta.ppma_author).
+    #[serde(default)]
+    pub ppma_authors: Vec<i64>,
+    /// True when a core/footnotes block sits in the content.
+    #[serde(default)]
+    pub show_source_list: bool,
 }
 
 impl Article {
@@ -388,6 +445,18 @@ mod tests {
         article.content = "<div class=\"elementor\">Alt</div>".into();
         assert!(!article.is_block_content());
         assert!(!article.is_editable_content());
+    }
+
+    #[test]
+    fn rail_groups_have_labels() {
+        for slug in RAIL_GROUPS {
+            assert!(!rail_group_label(slug, false).is_empty());
+            assert!(!rail_group_label(slug, true).is_empty());
+        }
+        assert_eq!(rail_group_label("draft", false), "In Arbeit");
+        let catalog = vec![StatusOption { slug: "pending".into(), name: "Wartet auf Redaktion".into() }];
+        assert_eq!(status_label_in("pending", &catalog, false), "Wartet auf Redaktion");
+        assert_eq!(status_label_in("publish", &catalog, false), "Veröffentlicht");
     }
 
     #[test]

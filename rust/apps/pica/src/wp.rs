@@ -5,7 +5,7 @@
 //! is thin; everything that can be checked without a server is a pure
 //! function so the unit tests cover it.
 
-use crate::article::Article;
+use crate::article::{Article, ImageCredit, Source, StatusOption};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -143,6 +143,35 @@ impl UserInfo {
 pub struct Term {
     pub id: i64,
     pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediaItem {
+    pub id: i64,
+    pub url: String,
+    pub alt: String,
+    pub caption: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Revision {
+    pub id: i64,
+    pub modified: String,
+    pub title: String,
+    pub content: String,
+    pub excerpt: String,
+    pub author: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Note {
+    pub id: i64,
+    pub parent: i64,
+    pub author: String,
+    pub text: String,
+    pub resolved: bool,
+    pub date: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -314,8 +343,108 @@ pub fn parse_user(value: &Value) -> UserInfo {
     }
 }
 
+fn id_list_flexible(value: &Value) -> Vec<i64> {
+    let items: Vec<&Value> = match value {
+        Value::Array(list) => list.iter().collect(),
+        other => vec![other],
+    };
+    items
+        .into_iter()
+        .filter_map(|v| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+        })
+        .collect()
+}
+
+fn parse_sources(meta_value: &Value) -> Vec<Source> {
+    let parsed = match meta_value {
+        Value::String(text) if !text.trim().is_empty() => {
+            serde_json::from_str::<Value>(text).ok().unwrap_or(Value::Null)
+        }
+        other => other.clone(),
+    };
+    let Value::Array(items) = parsed else { return Vec::new(); };
+    items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| match item {
+            Value::String(text) => Some(Source {
+                id: format!("s{}", index + 1),
+                title: crate::blocks::plain_text(text),
+                ..Source::default()
+            }),
+            Value::Object(obj) => Some(Source {
+                id: obj
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("s{}", index + 1)),
+                title: crate::blocks::plain_text(
+                    obj.get("content")
+                        .or_else(|| obj.get("title"))
+                        .or_else(|| obj.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                ),
+                who: obj.get("who").and_then(Value::as_str).unwrap_or("").to_string(),
+                link: obj
+                    .get("link")
+                    .or_else(|| obj.get("url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                retrieved: obj
+                    .get("retrieved")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn sources_to_meta(sources: &[Source]) -> String {
+    let array: Vec<Value> = sources
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "content": s.title,
+                "who": s.who,
+                "retrieved": s.retrieved,
+                "link": s.link,
+            })
+        })
+        .collect();
+    Value::Array(array).to_string()
+}
+
+fn credit_from_meta(value: &Value) -> ImageCredit {
+    ImageCredit {
+        caption: value.get("caption").and_then(Value::as_str).unwrap_or("").to_string(),
+        alt: value.get("alt").and_then(Value::as_str).unwrap_or("").to_string(),
+        creator: value.get("creator").and_then(Value::as_str).unwrap_or("").to_string(),
+        origin: value.get("origin").and_then(Value::as_str).unwrap_or("").to_string(),
+        license: value.get("license").and_then(Value::as_str).unwrap_or("").to_string(),
+        link: value.get("link").and_then(Value::as_str).unwrap_or("").to_string(),
+    }
+}
+
+fn credit_to_json(credit: &ImageCredit) -> Value {
+    json!({
+        "caption": credit.caption,
+        "alt": credit.alt,
+        "creator": credit.creator,
+        "origin": credit.origin,
+        "license": credit.license,
+        "link": credit.link,
+    })
+}
+
 pub fn parse_post(value: &Value) -> Article {
-    Article {
+    let mut article = Article {
         remote_id: value.get("id").and_then(Value::as_i64).unwrap_or(0),
         title: title_text(value),
         status: json_str(value, "status").unwrap_or("draft").to_string(),
@@ -332,7 +461,29 @@ pub fn parse_post(value: &Value) -> Article {
         last_remote_modified: json_str(value, "modified_gmt").unwrap_or("").to_string(),
         link: json_str(value, "link").unwrap_or("").to_string(),
         ..Article::default()
+    };
+    if let Some(meta) = value.get("meta").and_then(Value::as_object) {
+        if let Some(footnotes) = meta.get("footnotes") {
+            article.sources = parse_sources(footnotes);
+        }
+        if let Some(credit) = meta.get("pica_featured_credit") {
+            article.featured_image_credit = credit_from_meta(credit);
+        }
+        if let Some(alt) = meta.get("pica_featured_alt").and_then(Value::as_str) {
+            article.featured_image_alt = alt.to_string();
+        }
+        if let Some(series) = meta.get("series") {
+            article.series_ids = id_list_flexible(series);
+        }
+        if let Some(ppma) = meta.get("ppma_author") {
+            article.ppma_authors = id_list_flexible(ppma);
+        }
     }
+    if let Some(series) = value.get("series") {
+        article.series_ids = id_list_flexible(series);
+    }
+    article.show_source_list = article.content.contains("<!-- wp:footnotes");
+    article
 }
 
 pub fn parse_post_summary(value: &Value) -> PostSummary {
@@ -344,6 +495,86 @@ pub fn parse_post_summary(value: &Value) -> PostSummary {
         author: value.get("author").and_then(Value::as_i64).unwrap_or(0),
         pending_upload: false,
         online_changed: false,
+    }
+}
+
+pub fn parse_media(value: &Value) -> MediaItem {
+    MediaItem {
+        id: value.get("id").and_then(Value::as_i64).unwrap_or(0),
+        url: value
+            .pointer("/source_url")
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer("/guid/rendered").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string(),
+        alt: value
+            .pointer("/alt_text")
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer("/meta/alt").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string(),
+        caption: value
+            .pointer("/caption/raw")
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer("/caption/rendered").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string(),
+        title: value
+            .pointer("/title/raw")
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer("/title/rendered").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string(),
+    }
+}
+
+pub fn parse_revision(value: &Value) -> Revision {
+    let prune = |key: &str| -> String {
+        value
+            .pointer(&format!("/{key}/raw"))
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer(&format!("/{key}/rendered")).and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string()
+    };
+    Revision {
+        id: value.get("id").and_then(Value::as_i64).unwrap_or(0),
+        modified: json_str(value, "modified_gmt").unwrap_or("").to_string(),
+        title: title_text(value),
+        content: prune("content"),
+        excerpt: prune("excerpt"),
+        author: value.get("author").and_then(Value::as_i64).unwrap_or(0),
+    }
+}
+
+pub fn parse_note(value: &Value) -> Note {
+    let text = value
+        .pointer("/content/rendered")
+        .and_then(Value::as_str)
+        .or_else(|| value.pointer("/content/raw").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
+    let resolved = value
+        .pointer("/meta/_wp_note_status")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("resolved"));
+    Note {
+        id: value.get("id").and_then(Value::as_i64).unwrap_or(0),
+        parent: value.get("parent").and_then(Value::as_i64).unwrap_or(0),
+        author: value
+            .get("author_name")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                value
+                    .get("author")
+                    .and_then(Value::as_i64)
+                    .map(|a| format!("Redaktion #{a}"))
+                    .unwrap_or_default()
+            }),
+        text: crate::blocks::plain_text(&text).trim().to_string(),
+        resolved,
+        date: json_str(value, "date_gmt").unwrap_or("").to_string(),
     }
 }
 
@@ -396,6 +627,24 @@ pub fn post_payload(article: &Article, for_create: bool) -> Value {
             "draft"
         };
         body.insert("status".into(), json!(status));
+    }
+    let mut meta = serde_json::Map::new();
+    meta.insert("footnotes".into(), json!(sources_to_meta(&article.sources)));
+    meta.insert(
+        "pica_featured_credit".into(),
+        credit_to_json(&article.featured_image_credit),
+    );
+    meta.insert(
+        "pica_featured_alt".into(),
+        json!(article.featured_image_alt),
+    );
+    meta.insert("series".into(), json!(article.series_ids));
+    if !article.ppma_authors.is_empty() {
+        meta.insert("ppma_author".into(), json!(article.ppma_authors));
+    }
+    body.insert("meta".into(), Value::Object(meta));
+    if !article.series_ids.is_empty() {
+        body.insert("series".into(), json!(article.series_ids));
     }
     Value::Object(body)
 }
@@ -710,6 +959,182 @@ impl WpClient {
         Ok(parse_post(&value))
     }
 
+    pub fn list_media(&self, search: &str) -> Result<Vec<MediaItem>, WpError> {
+        let mut query = vec![
+            ("context", "edit".to_string()),
+            ("per_page", "40".to_string()),
+        ];
+        if !search.trim().is_empty() {
+            query.push(("search", search.trim().to_string()));
+        }
+        let url = self.url("/wp/v2/media", &query);
+        let value = self.request("GET", &url, None, true)?;
+        Ok(value
+            .as_array()
+            .map(|items| items.iter().map(parse_media).collect())
+            .unwrap_or_default())
+    }
+
+    pub fn upload_media(&self, file_path: &str, alt: &str, caption: &str) -> Result<MediaItem, WpError> {
+        let bytes = std::fs::read(file_path)
+            .map_err(|e| WpError::new(WpErrorKind::NotFound, e.to_string()))?;
+        let name = std::path::Path::new(file_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("upload.bin");
+        let mime = match std::path::Path::new(file_path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "png" => "image/png",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "pdf" => "application/pdf",
+            "jpg" | "jpeg" => "image/jpeg",
+            _ => "application/octet-stream",
+        };
+        let boundary = format!("----pica{}", crate::store::now_millis());
+        let mut body: Vec<u8> = Vec::new();
+        let mut push_field = |name: &str, value: &str| {
+            body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+            body.extend_from_slice(
+                format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+            );
+            body.extend_from_slice(value.as_bytes());
+            body.extend_from_slice(b"\r\n");
+        };
+        push_field("alt_text", alt);
+        push_field("caption", caption);
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n").as_bytes(),
+        );
+        body.extend_from_slice(format!("Content-Type: {mime}\r\n\r\n").as_bytes());
+        body.extend_from_slice(&bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let url = self.url("/wp/v2/media", &[("context", "edit".into())]);
+        let auth = self.auth_header();
+        let mut req = self
+            .agent
+            .post(&url)
+            .header("Accept", "application/json")
+            .header("Content-Type", &format!("multipart/form-data; boundary={boundary}"));
+        if let Some(auth) = &auth {
+            req = req.header("Authorization", auth);
+        }
+        let mut response = req
+            .send(body.as_slice())
+            .map_err(|e| WpError::new(WpErrorKind::Network, e.to_string()))?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| WpError::new(WpErrorKind::Network, e.to_string()))?;
+        if !(200..300).contains(&status) {
+            return Err(error_from_body(status, &text));
+        }
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| WpError::new(WpErrorKind::Parse, e.to_string()))?;
+        Ok(parse_media(&value))
+    }
+
+    pub fn update_media(&self, id: i64, alt: &str, caption: &str) -> Result<MediaItem, WpError> {
+        let url = self.url(&format!("/wp/v2/media/{id}"), &[("context", "edit".into())]);
+        let body = json!({"alt_text": alt, "caption": caption});
+        let value = self.request("POST", &url, Some(&body), true)
+            .or_else(|_| self.request("PATCH", &url, Some(&body), true))?;
+        Ok(parse_media(&value))
+    }
+
+    pub fn list_revisions(&self, post_id: i64) -> Result<Vec<Revision>, WpError> {
+        let url = self.url(
+            &format!("/wp/v2/posts/{post_id}/revisions"),
+            &[
+                ("context", "edit".into()),
+                ("per_page", "100".into()),
+            ],
+        );
+        let value = self.request("GET", &url, None, true)?;
+        Ok(value
+            .as_array()
+            .map(|items| items.iter().map(parse_revision).collect())
+            .unwrap_or_default())
+    }
+
+    pub fn list_notes(&self, post_id: i64) -> Result<Vec<Note>, WpError> {
+        let url = self.url(
+            "/wp/v2/comments",
+            &[
+                ("post", post_id.to_string()),
+                ("type", "note".into()),
+                ("status", "any".into()),
+                ("context", "edit".into()),
+                ("per_page", "100".into()),
+            ],
+        );
+        let value = self.request("GET", &url, None, true)?;
+        Ok(value
+            .as_array()
+            .map(|items| items.iter().map(parse_note).collect())
+            .unwrap_or_default())
+    }
+
+    pub fn create_note(&self, post_id: i64, text: &str, parent: Option<i64>) -> Result<(), WpError> {
+        let url = self.url("/wp/v2/comments", &[]);
+        let mut body = json!({
+            "post": post_id,
+            "content": text,
+            "type": "note",
+            "status": "hold",
+        });
+        if let Some(parent) = parent {
+            body["parent"] = json!(parent);
+        }
+        self.request("POST", &url, Some(&body), true)?;
+        Ok(())
+    }
+
+    pub fn resolve_note(&self, note_id: i64, resolved: bool) -> Result<(), WpError> {
+        let url = self.url(&format!("/wp/v2/comments/{note_id}"), &[]);
+        let value = if resolved { json!("resolved") } else { Value::Null };
+        let body = json!({"meta": {"_wp_note_status": value}});
+        self.request("PATCH", &url, Some(&body), true)?;
+        Ok(())
+    }
+
+    pub fn list_statuses(&self) -> Result<Vec<StatusOption>, WpError> {
+        let url = self.url("/wp/v2/statuses", &[("context", "edit".into())]);
+        let value = self.request("GET", &url, None, true)?;
+        let mut out = Vec::new();
+        if let Value::Object(map) = value {
+            for (slug, item) in map {
+                let name = item
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&slug)
+                    .to_string();
+                out.push(StatusOption { slug, name });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn list_series(&self, per_page: u32) -> Result<Vec<Term>, WpError> {
+        let url = self.url(
+            "/wp/v2/series",
+            &[
+                ("context", "edit".into()),
+                ("per_page", per_page.to_string()),
+            ],
+        );
+        let value = self.request("GET", &url, None, true)?;
+        Ok(parse_terms(&value))
+    }
+
     pub fn list_categories(&self, per_page: u32) -> Result<Vec<Term>, WpError> {
         let url = self.url(
             "/wp/v2/categories",
@@ -924,6 +1349,52 @@ mod tests {
         let terms = parse_terms(&json);
         assert_eq!(terms.len(), 2);
         assert_eq!(terms[1].name, "Sport");
+    }
+
+    #[test]
+    fn post_meta_round_trips_sources_and_credit() {
+        let json: Value = serde_json::from_str(
+            r#"{"id":7,"status":"draft","title":{"raw":"T"},"content":{"raw":"<!-- wp:footnotes /-->"},"meta":{"footnotes":"[{\"id\":\"s1\",\"content\":\"Quelle eins\",\"who\":\"Amt\",\"retrieved\":\"2026-12-01\",\"link\":\"https://x.example\"}]","pica_featured_credit":{"creator":"Mara","origin":"Archiv","license":"CC0"},"pica_featured_alt":"Bild","series":[3]}}"#,
+        )
+        .unwrap();
+        let article = parse_post(&json);
+        assert_eq!(article.sources.len(), 1);
+        assert_eq!(article.sources[0].title, "Quelle eins");
+        assert_eq!(article.sources[0].who, "Amt");
+        assert_eq!(article.featured_image_credit.creator, "Mara");
+        assert_eq!(article.featured_image_alt, "Bild");
+        assert_eq!(article.series_ids, vec![3]);
+        assert!(article.show_source_list);
+        let body = post_payload(&article, false);
+        let footnotes = body["meta"]["footnotes"].as_str().unwrap();
+        assert!(footnotes.contains("Quelle eins"), "{footnotes}");
+        assert_eq!(body["meta"]["pica_featured_credit"]["license"], "CC0");
+    }
+
+    #[test]
+    fn media_revision_and_note_parse() {
+        let media: Value = serde_json::from_str(
+            r#"{"id":42,"source_url":"https://x.example/a.jpg","alt_text":"Szene","caption":{"raw":"Mensa"},"title":{"rendered":"ausgabe.jpg"}}"#,
+        )
+        .unwrap();
+        let m = parse_media(&media);
+        assert_eq!(m.id, 42);
+        assert_eq!(m.alt, "Szene");
+        assert_eq!(m.caption, "Mensa");
+        let rev: Value = serde_json::from_str(
+            r#"{"id":9,"modified_gmt":"2026-12-19T10:00:00","title":{"raw":"Alt"},"content":{"raw":"<p>x</p>"},"excerpt":{"raw":"kurz"},"author":2}"#,
+        )
+        .unwrap();
+        let r = parse_revision(&rev);
+        assert_eq!(r.id, 9);
+        assert_eq!(r.content, "<p>x</p>");
+        let note: Value = serde_json::from_str(
+            r#"{"id":8,"parent":0,"author_name":"Redaktion","content":{"rendered":"<p>Bitte prüfen</p>"},"meta":{"_wp_note_status":null},"date_gmt":"2026-12-19T11:00:00"}"#,
+        )
+        .unwrap();
+        let n = parse_note(&note);
+        assert_eq!(n.text, "Bitte prüfen");
+        assert!(!n.resolved);
     }
 
     #[test]
