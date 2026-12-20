@@ -5,6 +5,77 @@ QML onto Rust and the FinnOS Rust UI SDK (`finn-ui`). The plan ends with how the
 app reaches FinnOS: its own repository, a release pipeline, and a verified
 third-party entry in the Finn Store catalogue.
 
+
+## 0. Current work: 1:1 port of the Qt app UI and full feature set
+
+Decision 2026-12-20 (after first Rust build 0.1.1): the preliminary Rust UI is
+not the target. The Rust rebuild must look and behave like the Qt 6 / QML app
+from the FinnOS branch `feat/pica`, and it must carry every function. The
+0.1.1 release and the Store pull request were withdrawn. Public releases stay
+off until the parity milestone.
+
+Ground truth for the look: screenshots of the Qt app rendered in the FinnOS
+VM are kept in `docs/reference/` (18 preview screens: editor, inserter, image
+dialog, image picker, details, notes, revisions, export, conflict, offline,
+login, read-only, statuses, checklist and media, nested list, flat list).
+All comparisons happen in the VM, not on the host desktop; new screenshots
+for the README come from the VM run of the Rust binary.
+
+Target design (from the reference screens):
+
+- full-bleed FinnUI window 1280x800, light and dark themes, pastel glass tint
+- three columns: left rail with site header, blue "Neuer Artikel" button,
+  dark search field, status list with counts (Ideen, In Arbeit, Zur Prüfung,
+  Freigeben, Veröffentlicht), article cards with badges, account footer
+- header: save state dot with time and site/user line, status dropdown
+  (workflow statuses including PublishPress statuses), Fokus, Vorschau,
+  Exportieren, primary "Zur Prüfung einreichen"
+- editor: title, byline, Gutenberg blocks with the floating selection
+  toolbar (bold, italic, strikethrough, link, highlight, footnote and more),
+  focus outline on the active block, "+" inserter button in the margin,
+  block inserter dialog with search and categories, image blocks with
+  caption, alt text, credit and the Bild und Nachweis dialog, locked plugin
+  boxes, footnotes block, lists including nested lists, pull quote
+- right panel with tabs Beitrag, Quellen, Prüfen, Notizen, Versionen:
+  featured image with credit state, authors with reorder, categories, series,
+  tags, excerpt, sources, checklist, block notes, revisions with diff and
+  restore, workflow statuses, export dialog (DOCX, ODT, PDF)
+- separate views: login card, offline drafts overview, read-only banner for
+  published, classic and Elementor posts, conflict dialog with side-by-side
+  comparison and "Online-Fassung laden" / "Meine Änderungen behalten"
+
+Feature parity list to port from `apps/pica` (Qt branch `feat/pica`):
+
+- block core: every block the Qt core parses, preserves and edits, including
+  inline formats, footnotes, credits, validation and lectorate diffs
+- WordPress REST: everything in the Qt `wp_client` (auth, discovery, posts,
+  revisions, media upload and update, categories, tags, authors, statuses,
+  series, notes, PublishPress Authors, submit, conflict and marker handling)
+- local drafts, offline/conflict sync, export to DOCX, ODT and PDF
+- German source strings with the complete English catalogue
+
+VM test loop (reuse the existing harness in
+`~/antigravity/finnos-pica-qt/tests/vm` or the copy in pica-qt-legacy):
+
+1. build the Rust binary on the host (`cargo build --release`)
+2. copy it into `~/VMs/shared/pica-vm` and run `pica-vm.sh deploy` style steps
+3. launch it under the real FinnOS session (Wayland, finn-comp) via
+   `systemd-run --user` as user `finn`
+4. capture with `virsh screenshot` + crop, compare against
+   `docs/reference/<screen>.png`
+5. repeat for dark and light theme and for every preview screen
+
+Milestones:
+
+1. shell, window, theme tokens, sidebar, header, right panel tabs
+2. editor canvas: blocks, selection toolbar, focus ring, inserter dialog
+3. right panel: Beitrag, Quellen, Prüfen, Notizen, Versionen, Export
+4. dialogs: Bild und Nachweis, media picker, link, conflict, export
+5. list/offline/login/read-only views
+6. engine parity: revisions, notes, media upload, statuses/series/authors,
+   export writers, lectorate diff
+7. VM screenshot check for every screen, then release and Store entry again
+
 ## 1. Why the rebuild
 
 The Qt app in FinnOS `feat/pica` (`182b6f41`) proved the product rules: lossless

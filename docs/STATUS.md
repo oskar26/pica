@@ -1,6 +1,9 @@
 # Pica status
 
-State: 2026-12-20, version 0.1.1 (first Rust rebuild on finn-ui).
+State: 2026-12-20, version 0.1.2-dev. The first Rust release (0.1.1) was
+withdrawn; the 1:1 port of the Qt UI and feature set is in progress (see
+PLAN.md section 0). Reference screens from the Qt app in the FinnOS VM are in
+docs/reference/.
 
 This page records what was checked for the 0.1.1 tree and what was not. It
 replaces the Qt prototype notes; the old status text stays in the FinnOS
