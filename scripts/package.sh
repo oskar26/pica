@@ -150,7 +150,7 @@ print(f"  manifest.json: {manifest['id']} {manifest['version']} "
 print("  files: " + ", ".join(sorted(entries)))
 PY
 
-sha256sum -- "$out" >"$out.sha256"
+( cd -- "$out_dir" && sha256sum -- "$(basename -- "$out")" >"$(basename -- "$out").sha256" )
 printf 'archive checksum: '
 awk '{print $1}' "$out.sha256"
 printf 'packaged %s\n' "$out"

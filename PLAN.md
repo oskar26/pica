@@ -1,6 +1,6 @@
 # Pica rebuild plan
 
-Status: 2026-12-20. Rewrite of the Pica WordPress writing app from Qt 6 / C++ /
+Status: 2026-12-20 (0.1.1). Rewrite of the Pica WordPress writing app from Qt 6 / C++ /
 QML onto Rust and the FinnOS Rust UI SDK (`finn-ui`). The plan ends with how the
 app reaches FinnOS: its own repository, a release pipeline, and a verified
 third-party entry in the Finn Store catalogue.

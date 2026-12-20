@@ -78,9 +78,10 @@ pub fn build_login_view(
     style(&button, "primary");
     card.add(&button);
 
-    let footer = Label::new(Some(
-        "Pica 0.1.0 · By VOX ICARI · FinnOS",
-    ));
+    let footer = Label::new(Some(&format!(
+        "Pica {} · By VOX ICARI · FinnOS",
+        env!("CARGO_PKG_VERSION")
+    )));
     footer.set_xalign(0.0);
     style(&footer, "pica-login-text");
     card.add(&footer);

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "pica",
   "name": "Pica",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "summary": "WordPress writing app for editorial teams on FinnOS: articles, sources and review.",
   "executable": "finn-pica",
   "icon": "pica.svg",

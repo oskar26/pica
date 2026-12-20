@@ -806,7 +806,7 @@ pub fn build_app(
 
     let footer = Box::new(Orientation::Horizontal, 8);
     style(&footer, "pica-footer");
-    let status_left = Label::new(Some("Pica 0.1.0 · By VOX ICARI"));
+    let status_left = Label::new(Some(&format!("Pica {} · By VOX ICARI", env!("CARGO_PKG_VERSION"))));
     status_left.set_xalign(0.0);
     let status_right = Label::new(Some(""));
     status_right.set_xalign(1.0);
