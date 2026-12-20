@@ -460,6 +460,7 @@ impl App {
             self.drafts.borrow_mut().insert(0, record.clone());
         }
         self.load_record(record);
+        self.title_entry.grab_focus();
     }
 
     pub fn open_article(&self, local_id: &str) {
@@ -470,8 +471,42 @@ impl App {
             .find(|d| d.article.local_id == local_id)
             .cloned();
         if let Some(record) = record {
-            self.load_record(record);
+            if record.article.remote_id > 0
+                && record.article.content.trim().is_empty()
+                && record.article.site_url == self.client.borrow().site_url()
+                && !self.preview
+            {
+                let client = WpClient::clone(&self.client.borrow());
+                let app = self.clone();
+                let remote_id = record.article.remote_id;
+                let mut base = record.clone();
+                self.set_status(&tr("Lade Artikel …", "Loading article …"));
+                spawn_result(
+                    move || client.get_post(remote_id),
+                    move |result| match result {
+                        Ok(remote) => {
+                            let mut article = remote;
+                            article.local_id = base.article.local_id.clone();
+                            article.site_url = base.article.site_url.clone();
+                            base.article = article;
+                            app.save_record_only(&base);
+                            app.load_record(base);
+                            app.set_status("");
+                        }
+                        Err(err) => app.set_status(&err.user_message(english())),
+                    },
+                );
+            } else {
+                self.load_record(record);
+            }
         }
+    }
+
+    fn save_record_only(&self, record: &DraftRecord) {
+        if self.preview {
+            return;
+        }
+        let _ = self.store.save(record);
     }
 
     pub fn upload_async(&self, submit: bool) {
@@ -647,6 +682,9 @@ impl App {
         }
         let page = self.page.borrow().clone();
         self.stack.set_visible_child_name(&page);
+        if page == "login" {
+            self.login_site.grab_focus();
+        }
         let focus = self.focus_mode.get();
         self.left_rail.set_visible(!focus);
         self.right_rail.set_visible(!focus);
@@ -1205,6 +1243,7 @@ pub fn build_app(
     } else if app.client.borrow().is_signed_in() {
         app.enter_workspace();
     } else {
+        *app.page.borrow_mut() = "login".into();
         app.stack.set_visible_child_name("login");
     }
     app
@@ -1214,17 +1253,46 @@ impl App {
     pub fn enter_workspace(&self) {
         *self.page.borrow_mut() = "main".into();
         self.stack.set_visible_child_name("main");
-        *self.drafts.borrow_mut() = self.store.list();
+        let local = self.store.list();
+        *self.drafts.borrow_mut() = local;
         self.refresh_sidebar();
-        let first = self.drafts.borrow().first().cloned();
-        match first {
-            Some(record) => self.load_record(record),
-            None => self.new_article(),
-        }
+        // Fetch the live article list from WordPress and merge it with local drafts.
+        let client = WpClient::clone(&self.client.borrow());
+        let app = self.clone();
+        spawn_result(
+            move || client.list_posts("draft,pending,publish,future,private", "", 1, 50),
+            move |result| {
+                let Ok(posts) = result else { return };
+                let site = app.client.borrow().site_url().to_string();
+                let mut drafts = app.drafts.borrow_mut();
+                for p in posts {
+                    let local_id = format!("wp-{}", p.id);
+                    if drafts.iter().any(|d| d.article.remote_id == p.id || d.article.local_id == local_id) {
+                        continue;
+                    }
+                    let article = crate::article::Article {
+                        local_id,
+                        remote_id: p.id,
+                        site_url: site.clone(),
+                        title: p.title,
+                        status: p.status,
+                        last_remote_modified: p.modified,
+                        ..crate::article::Article::default()
+                    };
+                    drafts.push(DraftRecord::new(article));
+                }
+                drop(drafts);
+                if let Some(rec) = app.drafts.borrow().first().cloned() {
+                    app.load_record(rec);
+                }
+                app.refresh_all();
+            },
+        );
     }
 
     pub fn sign_out_action(&self) {
         self.client.borrow_mut().sign_out();
+        *self.page.borrow_mut() = "login".into();
         self.stack.set_visible_child_name("login");
         self.login_pass.set_text("");
         self.current.borrow_mut().take();

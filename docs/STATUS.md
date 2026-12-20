@@ -51,11 +51,30 @@ Implemented in this port:
   WordPress media/revisions/notes/statuses/series endpoints, ZIP-based
   DOCX/ODT writers, minimal PDF writer, word diff, 63 unit tests
 
+## Live test in the VM (WordPress test bed)
+
+Run with `scripts/vm-live-test.sh` against the local WordPress test bed
+(`pica-testbed`, WordPress 7.1.5 on port 8088). The finnos VM uses a passt
+user network, so the guest reaches the host through gateway 192.168.178.1;
+the guest proxy forwards 127.0.0.1:8088 there.
+
+Verified through the real UI (QMP keyboard/mouse events, screenshots in
+`docs/screenshots/pica-live-*.png`):
+
+- login card fills `http://127.0.0.1:8088`, `pica_admin` and the
+  application password, sign-in succeeds and the app loads "Pica Test Bed"
+  with the live post counts (12 drafts, 1 pending, 2 published)
+- the article list shows the WordPress posts; selecting one loads its
+  content through the REST API
+- Ctrl+N, typing a title and Ctrl+S created draft 6377 "VM Live Test" on
+  the test bed (verified with the REST API from the host)
+
+Not covered by the live run yet: media upload, notes, revision restore,
+PublishPress statuses/series, conflict resolution and export files opened
+in Office.
+
 ## Not checked here
 
-- Live WordPress round trips for media upload, notes, revisions, statuses
-  and series. The requests compile and the parsers are unit tested, but no
-  call went to a real WordPress install in this session.
 - The Store install path and the FinnOS pull request; both are on hold until
   the parity list below is closed.
 - Dark theme in the VM (the CSS follows the FinnUI dark preference; only the

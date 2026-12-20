@@ -321,6 +321,7 @@ impl App {
         for (pos, id) in ids.iter().enumerate() {
             let row = Box::new(Orientation::Horizontal, 6);
             style(&row, "pica-row-box");
+            row.set_halign(Align::Start);
             let name = self
                 .cat
                 .borrow()

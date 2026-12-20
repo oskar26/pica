@@ -139,7 +139,7 @@ entry.pica-search.placeholder {{ color: alpha({search_fg}, 0.80); }}
 .pica-block-kind {{ font-size: 10px; font-weight: 600; color: {mute}; }}
 .pica-imageblock {{ background: {card}; border: 1px solid {hair_soft}; border-radius: 12px; padding: 10px; }}
 .pica-search entry {{ background-color: {search_bg}; color: {search_fg}; }}
-.pica-imageframe {{ background: {card}; background-image: none; border: 1px solid {hair}; border-radius: 10px; min-height: 64px; color: {dim}; font-size: 12px; }}
+.pica-imageframe {{ background: {card}; background-image: none; border: 1px solid {hair}; border-radius: 10px; min-height: 56px; color: {dim}; font-size: 12px; }}
 .pica-warn-text {{ font-size: 11px; color: {danger}; }}
 .pica-ok-text {{ font-size: 11px; color: {success}; }}
 .pica-toolbar {{ background-color: {pill_bg}; background-image: none; border: 1px solid {hair}; border-radius: 10px; padding: 3px; }}
@@ -153,14 +153,14 @@ entry.pica-search.placeholder {{ color: alpha({search_fg}, 0.80); }}
 .pica-tab {{ background: transparent; background-image: none; border: none; border-radius: 0; box-shadow: none; min-width: 0; padding: 8px 1px 10px 1px; font-size: 11px; font-weight: 500; color: {mute}; }}
 .pica-tab:hover {{ color: {ink}; }}
 .pica-tab.active {{ color: {ink}; font-weight: 600; border-bottom: 2px solid {accent}; }}
-.pica-tabpane {{ padding: 8px 12px; }}
+.pica-tabpane {{ padding: 6px 10px; }}
 .pica-field-label {{ font-size: 11px; font-weight: 600; color: {mute}; }}
 .pica-entry {{ background: {input_bg}; color: {ink}; border: 1px solid {hair}; border-radius: 8px; min-height: 30px; padding: 0 8px; font-size: 12px; box-shadow: none; }}
 .pica-entry:focus {{ border-color: {accent}; }}
 .pica-textarea, .pica-textarea text {{ background: {input_bg}; color: {ink}; font-size: 12px; }}
 .pica-chip {{ background: {chip_bg}; border: 1px solid {hair}; border-radius: 7px; color: {ink}; font-size: 11px; font-weight: 500; min-height: 24px; padding: 0 8px; box-shadow: none; }}
 .pica-chip:hover {{ background: {card_hover}; }}
-.pica-row-box {{ background: {chip_bg}; border: 1px solid {hair_soft}; border-radius: 8px; padding: 4px 6px; }}
+.pica-row-box {{ background: {chip_bg}; border: 1px solid {hair_soft}; border-radius: 8px; padding: 3px 6px; }}
 .pica-note-card {{ background: {card}; border: 1px solid {hair_soft}; border-radius: 10px; padding: 8px 10px; }}
 .pica-check {{ font-size: 12px; color: {ink}; }}
 .pica-check.missing {{ color: {danger}; }}
