@@ -1,0 +1,921 @@
+//! Left rail (status groups, article cards) and right rail tabs.
+
+use super::{btn, lbl, spawn_result, text_entry, App};
+use crate::article::{canonical_credit_line, check_label, rail_group_label, status_label_in, validate_article, Source, RAIL_GROUPS};
+use crate::blocks;
+use crate::diff;
+use crate::i18n::{english, tr};
+use crate::wp::{MediaItem, Term, WpClient};
+use finn_ui::gtk::{
+    self, prelude::*, Align, Box, CheckButton, Entry, ListBoxRow, Orientation, TextView,
+};
+use finn_ui::style;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+impl App {
+    pub fn group_articles(&self, group: &str) -> Vec<crate::article::Article> {
+        self.drafts
+            .borrow()
+            .iter()
+            .map(|d| d.article.clone())
+            .filter(|a| a.status == group)
+            .collect()
+    }
+
+    pub fn refresh_sidebar(&self) {
+        self.suppress.set(true);
+        // Header identity
+        let site = self.site_name();
+        self.site_lbl.set_text(&site);
+        self.logo_lbl
+            .set_text(&site.chars().next().unwrap_or('P').to_uppercase().to_string());
+        let host = if self.preview {
+            "deine-zeitung.de".to_string()
+        } else {
+            self.client.borrow().site_url().to_string()
+        };
+        self.host_lbl.set_text(&host.replace("https://", "").replace("http://", ""));
+        let acc = self.account_name();
+        self.account_name.set_text(&acc);
+        self.account_role.set_text(&self.account_role());
+        let initials: String = acc
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+        self.avatar_lbl.set_text(if initials.is_empty() { "P" } else { &initials });
+        self.signout_btn.set_visible(!self.preview);
+
+        // Status groups with counts
+        for child in self.status_box.children() {
+            self.status_box.remove(&child);
+        }
+        let selected_group = self.group.borrow().clone();
+        let all: Vec<crate::article::Article> =
+            self.drafts.borrow().iter().map(|d| d.article.clone()).collect();
+        let preview_counts = [4usize, 3, 1, 0, 1];
+        for (group_index, slug) in RAIL_GROUPS.iter().enumerate() {
+            let count = if self.preview {
+                preview_counts[group_index]
+            } else {
+                all.iter().filter(|a| a.status == *slug).count()
+            };
+            let row = Box::new(Orientation::Horizontal, 6);
+            row.set_margin_start(2);
+            row.set_margin_end(2);
+            let name = lbl(&rail_group_label(slug, english()), "pica-status-name");
+            let count_lbl = lbl(&count.to_string(), "pica-status-count");
+            row.pack_start(&name, true, true, 0);
+            row.pack_end(&count_lbl, false, false, 0);
+            let b = gtk::Button::new();
+            b.add(&row);
+            b.set_focus_on_click(false);
+            style(&b, "pica-status-btn");
+            if selected_group == *slug {
+                b.style_context().add_class("active");
+            }
+            let app = self.clone();
+            let slug = slug.to_string();
+            b.connect_clicked(move |_| {
+                *app.group.borrow_mut() = slug.clone();
+                app.refresh_sidebar();
+            });
+            b.show_all();
+            self.status_box.pack_start(&b, false, false, 0);
+        }
+
+        // Article cards for the selected group and search text.
+        for child in self.article_list.children() {
+            self.article_list.remove(&child);
+        }
+        let needle = self.search.text().to_lowercase();
+        let articles: Vec<crate::article::Article> = all
+            .iter()
+            .filter(|a| self.preview || a.status == selected_group)
+            .filter(|a| {
+                needle.is_empty()
+                    || format!("{} {}", a.title, a.excerpt).to_lowercase().contains(&needle)
+            })
+            .cloned()
+            .collect();
+        if articles.is_empty() {
+            let empty = lbl(
+                &tr("Keine Artikel in diesem Status", "No articles in this status"),
+                "pica-empty",
+            );
+            empty.set_margin_start(6);
+            empty.set_margin_top(8);
+            let row = ListBoxRow::new();
+            row.set_selectable(false);
+            row.set_activatable(false);
+            row.add(&empty);
+            row.show_all();
+            self.article_list.add(&row);
+            self.suppress.set(false);
+            return;
+        }
+        let current_id = self
+            .current
+            .borrow()
+            .as_ref()
+            .map(|r| r.article.local_id.clone());
+        let mut selected_row = None;
+        for article in articles {
+            let row = ListBoxRow::new();
+            row.set_widget_name(&article.local_id);
+            let card = Box::new(Orientation::Vertical, 3);
+            style(&card, "pica-acard");
+            let top = Box::new(Orientation::Horizontal, 6);
+            let title_text = if article.title.trim().is_empty() {
+                tr("Ohne Titel", "Untitled").to_string()
+            } else {
+                article.title.clone()
+            };
+            let title = lbl(&title_text, "pica-acard-title");
+            title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            let (chip_text, chip_class) = if article.is_read_only() || !article.is_block_content() {
+                (tr("Nur lesen", "Read only"), "neutral")
+            } else if article.pending_upload && article.remote_id > 0 {
+                (tr("Wartet", "Waiting"), "orange")
+            } else if article.remote_id <= 0 {
+                (tr("Entwurf", "Draft"), "neutral")
+            } else {
+                (status_label_in(&article.status, &self.cat.borrow().statuses, english()), "blue")
+            };
+            let chip = lbl(&chip_text, "pica-badge");
+            style(&chip, chip_class);
+            top.pack_start(&title, true, true, 0);
+            card.pack_start(&top, false, false, 0);
+            let meta = format!("{} · {}", self.category_name(&article), "09:41");
+            let meta_row = Box::new(Orientation::Horizontal, 6);
+            let meta_lbl = lbl(&meta, "pica-acard-meta");
+            meta_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            meta_row.pack_start(&meta_lbl, true, true, 0);
+            meta_row.pack_end(&chip, false, false, 0);
+            card.pack_start(&meta_row, false, false, 0);
+            if !article.is_block_content() {
+                card.pack_start(
+                    &lbl(
+                        &tr(
+                            "Layout aus Elementor. Bitte im Browser bearbeiten.",
+                            "Elementor layout. Edit in the browser.",
+                        ),
+                        "pica-acard-note",
+                    ),
+                    false,
+                    false,
+                    0,
+                );
+            }
+            row.add(&card);
+            row.show_all();
+            self.article_list.add(&row);
+            if current_id.as_deref() == Some(article.local_id.as_str()) {
+                selected_row = Some(row);
+            }
+        }
+        if let Some(row) = selected_row {
+            self.article_list.select_row(Some(&row));
+        }
+        self.suppress.set(false);
+    }
+
+    fn category_name(&self, article: &crate::article::Article) -> String {
+        article
+            .category_ids
+            .iter()
+            .find_map(|id| {
+                self.cat
+                    .borrow()
+                    .categories
+                    .iter()
+                    .find(|t| t.id == *id)
+                    .map(|t| t.name.clone())
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn refresh_tab(&self) {
+        let missing = self
+            .current_article()
+            .map(|a| {
+                let mut a = a;
+                a.content = blocks::serialize_blocks(&self.blocks.borrow());
+                validate_article(&a, &Default::default()).missing.len()
+            })
+            .unwrap_or(0);
+        let labels = [
+            tr("Beitrag", "Post"),
+            tr("Quellen", "Sources"),
+            if missing > 0 {
+                format!("{} {missing}", tr("Prüfen", "Check"))
+            } else {
+                tr("Prüfen", "Check")
+            },
+            tr("Notizen", "Notes"),
+            tr("Versionen", "Revisions"),
+        ];
+        for (b, label) in self.tab_buttons.iter().zip(labels.iter()) {
+            b.set_label(label);
+        }
+        for child in self.tab_box.children() {
+            self.tab_box.remove(&child);
+        }
+        match self.tab.get() {
+            0 => self.build_beitrag_tab(),
+            1 => self.build_quellen_tab(),
+            2 => self.build_pruefen_tab(),
+            3 => self.build_notizen_tab(),
+            _ => self.build_versionen_tab(),
+        }
+        self.tab_box.show_all();
+    }
+
+    fn section(&self, title: &str) -> Box {
+        let col = Box::new(Orientation::Vertical, 4);
+        col.set_margin_top(4);
+        col.pack_start(&lbl(title, "pica-field-label"), false, false, 0);
+        col
+    }
+
+    fn build_beitrag_tab(&self) {
+        let Some(article) = self.current_article() else { return };
+        let editable = article.is_editable_content();
+        // Beitragsbild
+        let img = self.section(&tr("Beitragsbild", "Featured image"));
+        let frame = Box::new(Orientation::Vertical, 0);
+        style(&frame, "pica-imageframe");
+        let flabel = lbl(if article.featured_media_id > 0 { "Vorschau" } else { "Kein Bild" }, "");
+        flabel.set_halign(Align::Center);
+        flabel.set_valign(Align::Center);
+        flabel.set_vexpand(true);
+        frame.pack_start(&flabel, true, true, 0);
+        img.pack_start(&frame, false, false, 0);
+        let credit = canonical_credit_line(&article.featured_image_credit);
+        if !credit.is_empty() {
+            img.pack_start(&lbl(&credit, "pica-acard-meta"), false, false, 0);
+        }
+        let links = Box::new(Orientation::Horizontal, 6);
+        if editable {
+            let pick = btn(&tr("Bild wählen", "Choose image"), "pica-link");
+            let app = self.clone();
+            pick.connect_clicked(move |_| app.open_media_picker(None));
+            let edit = btn(&tr("Ändern", "Change"), "pica-link");
+            let app = self.clone();
+            edit.connect_clicked(move |_| app.open_image_dialog(None));
+            links.pack_start(&pick, false, false, 0);
+            links.pack_start(&edit, false, false, 0);
+        }
+        img.pack_start(&links, false, false, 0);
+        if !credit.is_empty() && article.featured_media_id > 0 {
+            img.pack_start(
+                &lbl(
+                    &tr(
+                        "Bildnachweis in der Mediathek gespeichert.",
+                        "Image credit saved in the media library.",
+                    ),
+                    "pica-ok-text",
+                ),
+                false,
+                false,
+                0,
+            );
+        } else if article.featured_image_credit.creator.is_empty() && article.featured_media_id > 0 {
+            img.pack_start(
+                &lbl(&tr("Bildnachweis fehlt (Pflicht).", "Image credit missing (required)."), "pica-warn-text"),
+                false,
+                false,
+                0,
+            );
+        }
+        self.tab_box.pack_start(&img, false, false, 0);
+
+        // Autoren
+        let authors = self.section(&tr("Autoren", "Authors"));
+        let ids: Vec<i64> = if article.ppma_authors.is_empty() {
+            article.author_ids.clone()
+        } else {
+            article.ppma_authors.clone()
+        };
+        for (pos, id) in ids.iter().enumerate() {
+            let row = Box::new(Orientation::Horizontal, 6);
+            style(&row, "pica-row-box");
+            let name = self
+                .cat
+                .borrow()
+                .authors
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| format!("Autor {id}"));
+            let label = lbl(&name, "pica-acard-title");
+            row.pack_start(&label, true, true, 0);
+            if editable {
+                let up = btn("↑", "pica-link");
+                let app = self.clone();
+                let id = *id;
+                up.connect_clicked(move |_| app.move_author(id, true));
+                let down = btn("↓", "pica-link");
+                let app = self.clone();
+                down.connect_clicked(move |_| app.move_author(id, false));
+                let remove = btn("✕", "pica-link");
+                let app = self.clone();
+                remove.connect_clicked(move |_| app.remove_author(id));
+                row.pack_end(&remove, false, false, 0);
+                row.pack_end(&down, false, false, 0);
+                row.pack_end(&up, false, false, 0);
+            }
+            let _ = pos;
+            authors.pack_start(&row, false, false, 0);
+        }
+        if editable {
+            let add = btn(&format!("+ {}", tr("Autor hinzufügen", "Add author")), "pica-link");
+            let app = self.clone();
+            add.connect_clicked(move |_| app.pick_author());
+            authors.pack_start(&add, false, false, 0);
+        }
+        self.tab_box.pack_start(&authors, false, false, 0);
+
+        // Kategorien
+        self.taxonomy_section(
+            &tr("Kategorien", "Categories"),
+            &article.category_ids,
+            &self.cat.borrow().categories.clone(),
+            editable,
+            "Kategorie",
+            |app, id| app.remove_taxonomy(0, id),
+            |app| app.pick_taxonomy(0),
+        );
+        // Serie
+        let series = self.section(&tr("Serie", "Series"));
+        for id in &article.series_ids {
+            let row = Box::new(Orientation::Horizontal, 6);
+            style(&row, "pica-row-box");
+            let name = self
+                .cat
+                .borrow()
+                .series
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| format!("Serie {id}"));
+            row.pack_start(&lbl(&name, "pica-acard-title"), true, true, 0);
+            if editable {
+                let rm = btn("✕", "pica-link");
+                let app = self.clone();
+                let id = *id;
+                rm.connect_clicked(move |_| app.remove_taxonomy(2, id));
+                row.pack_end(&rm, false, false, 0);
+            }
+            series.pack_start(&row, false, false, 0);
+        }
+        if editable {
+            let add = btn(&format!("+ {}", tr("Serie", "Series")), "pica-link");
+            let app = self.clone();
+            add.connect_clicked(move |_| app.pick_taxonomy(2));
+            series.pack_start(&add, false, false, 0);
+        }
+        series.pack_start(
+            &lbl(
+                &tr(
+                    "Teilnummer: nur im Browser bearbeitbar.",
+                    "Part number: editable in the browser only.",
+                ),
+                "pica-acard-meta",
+            ),
+            false,
+            false,
+            0,
+        );
+        self.tab_box.pack_start(&series, false, false, 0);
+
+        // Schlagwörter
+        self.taxonomy_section(
+            &tr("Schlagwörter", "Tags"),
+            &article.tag_ids,
+            &self.cat.borrow().tags.clone(),
+            editable,
+            "Schlagwort",
+            |app, id| app.remove_taxonomy(1, id),
+            |app| app.pick_taxonomy(1),
+        );
+
+        // Auszug
+        let excerpt = self.section(&tr("Auszug", "Excerpt"));
+        let view = TextView::new();
+        view.set_wrap_mode(gtk::WrapMode::WordChar);
+        view.set_size_request(250, 72);
+        view.set_sensitive(editable);
+        style(&view, "pica-textarea");
+        if let Some(buffer) = view.buffer() {
+            buffer.set_text(&article.excerpt);
+            let app = self.clone();
+            buffer.connect_changed(move |b| {
+                if app.suppress.get() {
+                    return;
+                }
+                let (s, e) = b.bounds();
+                let text = b.text(&s, &e, true).map(|g| g.to_string()).unwrap_or_default();
+                if let Some(mut a) = app.current_article() {
+                    a.excerpt = text;
+                    app.set_article(a);
+                }
+                app.touch_edit();
+            });
+        }
+        excerpt.pack_start(&view, false, false, 0);
+        self.tab_box.pack_start(&excerpt, false, false, 0);
+    }
+
+    fn taxonomy_section(
+        &self,
+        title: &str,
+        ids: &[i64],
+        catalog: &[Term],
+        editable: bool,
+        add_label: &str,
+        remove: fn(&App, i64),
+        pick: fn(&App),
+    ) {
+        let sec = self.section(title);
+        for id in ids {
+            let row = Box::new(Orientation::Horizontal, 6);
+            style(&row, "pica-row-box");
+            let name = catalog
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| format!("Eintrag {id}"));
+            row.pack_start(&lbl(&name, "pica-acard-title"), true, true, 0);
+            if editable {
+                let rm = btn("✕", "pica-link");
+                let app = self.clone();
+                let id = *id;
+                rm.connect_clicked(move |_| remove(&app, id));
+                row.pack_end(&rm, false, false, 0);
+            }
+            sec.pack_start(&row, false, false, 0);
+        }
+        if editable {
+            let add = btn(&format!("+ {add_label}"), "pica-link");
+            let app = self.clone();
+            add.connect_clicked(move |_| pick(&app));
+            sec.pack_start(&add, false, false, 0);
+        }
+        self.tab_box.pack_start(&sec, false, false, 0);
+    }
+
+    fn build_quellen_tab(&self) {
+        let Some(article) = self.current_article() else { return };
+        let editable = article.is_editable_content();
+        let toggle = CheckButton::with_label(&tr(
+            "Quellenliste im Artikel anzeigen",
+            "Show source list in the article",
+        ));
+        toggle.set_active(article.show_source_list);
+        let app = self.clone();
+        toggle.connect_toggled(move |c| {
+            if !app.suppress.get() {
+                app.toggle_source_list(c.is_active());
+            }
+        });
+        self.tab_box.pack_start(&toggle, false, false, 0);
+        if article.sources.is_empty() {
+            self.tab_box.pack_start(
+                &lbl(
+                    &tr("Noch keine Quellen angelegt.", "No sources yet."),
+                    "pica-empty",
+                ),
+                false,
+                false,
+                0,
+            );
+        }
+        for (index, source) in article.sources.iter().enumerate() {
+            let card = Box::new(Orientation::Vertical, 3);
+            style(&card, "pica-row-box");
+            card.pack_start(&lbl(&source.title, "pica-acard-title"), false, false, 0);
+            let mut meta = String::new();
+            if !source.who.is_empty() {
+                meta.push_str(&source.who);
+            }
+            if !source.retrieved.is_empty() {
+                if !meta.is_empty() {
+                    meta.push_str(", ");
+                }
+                meta.push_str(&format!("{} {}", tr("abgerufen am", "retrieved"), source.retrieved));
+            }
+            if !source.link.is_empty() {
+                if !meta.is_empty() {
+                    meta.push_str(", ");
+                }
+                meta.push_str(&source.link);
+            }
+            if !meta.is_empty() {
+                let ml = lbl(&meta, "pica-acard-meta");
+                ml.set_line_wrap(true);
+                card.pack_start(&ml, false, false, 0);
+            }
+            let row = Box::new(Orientation::Horizontal, 6);
+            if editable {
+                let edit = btn(&tr("Bearbeiten", "Edit"), "pica-link");
+                let app = self.clone();
+                edit.connect_clicked(move |_| app.open_source_dialog(Some(index)));
+                let foot = btn(&tr("Als Fußnote", "As footnote"), "pica-link");
+                let app = self.clone();
+                foot.connect_clicked(move |_| {
+                    let block = app.active_block.get();
+                    app.insert_superscript(block, &format!("{}", index + 1));
+                    app.set_status(&tr("Fußnote eingefügt", "Footnote inserted"));
+                });
+                row.pack_start(&edit, false, false, 0);
+                row.pack_start(&foot, false, false, 0);
+            }
+            card.pack_start(&row, false, false, 0);
+            self.tab_box.pack_start(&card, false, false, 0);
+        }
+        if editable {
+            let add = btn(&format!("+ {}", tr("Quelle", "Source")), "pica-link");
+            let app = self.clone();
+            add.connect_clicked(move |_| app.open_source_dialog(None));
+            self.tab_box.pack_start(&add, false, false, 0);
+        }
+    }
+
+    fn build_pruefen_tab(&self) {
+        let Some(mut article) = self.current_article() else { return };
+        article.content = blocks::serialize_blocks(&self.blocks.borrow());
+        let result = validate_article(&article, &Default::default());
+        let required_ok = [
+            ("title", !article.title.trim().is_empty()),
+            ("author", !article.author_ids.is_empty() || !article.ppma_authors.is_empty()),
+            ("category", !article.category_ids.is_empty()),
+            ("featured_image", article.featured_media_id > 0),
+            ("image_credits", !result.missing.contains(&"image_credits".to_string())),
+        ];
+        for (key, ok) in required_ok {
+            let text = format!(
+                "{}: {}",
+                check_label(key, english()),
+                if ok { tr("gesetzt", "set") } else { tr("fehlt (Pflicht)", "missing (required)") }
+            );
+            self.tab_box.pack_start(
+                &lbl(&text, if ok { "pica-check ok" } else { "pica-check missing" }),
+                false,
+                false,
+                0,
+            );
+        }
+        for key in &result.hints {
+            self.tab_box.pack_start(
+                &lbl(
+                    &format!("{}: {}", check_label(key, english()), tr("offen (Hinweis)", "open (hint)")),
+                    "pica-check hint",
+                ),
+                false,
+                false,
+                0,
+            );
+        }
+        let recheck = btn(&tr("Jetzt prüfen", "Check now"), "pica-pill");
+        let app = self.clone();
+        recheck.connect_clicked(move |_| app.check_and_submit(false));
+        self.tab_box.pack_start(&recheck, false, false, 0);
+        let submit = btn(&tr("Zur Prüfung einreichen", "Submit for review"), "pica-primary");
+        let app = self.clone();
+        submit.connect_clicked(move |_| app.check_and_submit(true));
+        self.tab_box.pack_start(&submit, false, false, 0);
+    }
+
+    fn build_notizen_tab(&self) {
+        let Some(article) = self.current_article() else { return };
+        if !self.signed_in() {
+            self.tab_box.pack_start(
+                &lbl(
+                    &tr("Notizen brauchen eine Verbindung zu WordPress.", "Notes need a WordPress connection."),
+                    "pica-empty",
+                ),
+                false,
+                false,
+                0,
+            );
+            return;
+        }
+        let notes = self.notes.borrow().clone();
+        if notes.is_empty() {
+            self.tab_box.pack_start(
+                &lbl(&tr("Noch keine Notizen.", "No notes yet."), "pica-empty"),
+                false,
+                false,
+                0,
+            );
+        }
+        for note in notes {
+            let card = Box::new(Orientation::Vertical, 4);
+            style(&card, "pica-note-card");
+            let head = Box::new(Orientation::Horizontal, 6);
+            head.pack_start(&lbl(&note.author, "pica-acard-title"), true, true, 0);
+            if note.resolved {
+                head.pack_end(&lbl(&tr("Erledigt", "Resolved"), "pica-badge green"), false, false, 0);
+            }
+            card.pack_start(&head, false, false, 0);
+            let text = lbl(&note.text, "pica-acard-meta");
+            text.set_line_wrap(true);
+            card.pack_start(&text, false, false, 0);
+            if note.parent == 0 && article.remote_id > 0 {
+                let reply_row = Box::new(Orientation::Horizontal, 6);
+                let entry = text_entry(&tr("Antworten …", "Reply …"), "pica-entry");
+                entry.set_hexpand(true);
+                let send = btn(&tr("Senden", "Send"), "pica-pill");
+                let app = self.clone();
+                let post_id = article.remote_id;
+                let note_id = note.id;
+                let entry_ref = entry.clone();
+                send.connect_clicked(move |_| {
+                    let text = entry_ref.text().to_string();
+                    if text.trim().is_empty() {
+                        return;
+                    }
+                    entry_ref.set_text("");
+                    app.send_note_async(post_id, Some(note_id), &text);
+                });
+                reply_row.pack_start(&entry, true, true, 0);
+                reply_row.pack_start(&send, false, false, 0);
+                card.pack_start(&reply_row, false, false, 0);
+                if !note.resolved {
+                    let resolve = btn(&tr("Erledigt", "Resolve"), "pica-link");
+                    let app = self.clone();
+                    resolve.connect_clicked(move |_| app.resolve_note_async(note_id));
+                    card.pack_start(&resolve, false, false, 0);
+                }
+            }
+            self.tab_box.pack_start(&card, false, false, 0);
+        }
+        if article.remote_id > 0 {
+            let new_note = btn(&format!("+ {}", tr("Neue Notiz", "New note")), "pica-link");
+            let app = self.clone();
+            let post_id = article.remote_id;
+            new_note.connect_clicked(move |_| app.open_note_dialog(post_id));
+            self.tab_box.pack_start(&new_note, false, false, 0);
+        }
+    }
+
+    fn build_versionen_tab(&self) {
+        let Some(article) = self.current_article() else { return };
+        let revisions = self.revisions.borrow().clone();
+        if revisions.is_empty() {
+            self.tab_box.pack_start(
+                &lbl(&tr("Keine früheren Fassungen geladen.", "No earlier revisions loaded."), "pica-empty"),
+                false,
+                false,
+                0,
+            );
+            return;
+        }
+        let current_text = blocks::plain_text(&blocks::serialize_blocks(&self.blocks.borrow()));
+        for rev in revisions {
+            let card = Box::new(Orientation::Vertical, 4);
+            style(&card, "pica-row-box");
+            let head = Box::new(Orientation::Horizontal, 6);
+            head.pack_start(
+                &lbl(
+                    &if rev.modified.is_empty() { format!("Version {}", rev.id) } else { rev.modified.clone() },
+                    "pica-acard-title",
+                ),
+                true,
+                true,
+                0,
+            );
+            card.pack_start(&head, false, false, 0);
+            let row = Box::new(Orientation::Horizontal, 6);
+            let compare = btn(&tr("Vergleichen", "Compare"), "pica-link");
+            let app = self.clone();
+            let rev_id = rev.id;
+            compare.connect_clicked(move |_| {
+                if app.compare_rev.get() == rev_id {
+                    app.compare_rev.set(0);
+                } else {
+                    app.compare_rev.set(rev_id);
+                }
+                app.refresh_tab();
+            });
+            row.pack_start(&compare, false, false, 0);
+            if article.is_editable_content() && article.remote_id > 0 {
+                let restore = btn(&tr("Wiederherstellen", "Restore"), "pica-link");
+                let app = self.clone();
+                let rev_clone = rev.clone();
+                restore.connect_clicked(move |_| app.restore_revision(&rev_clone));
+                row.pack_start(&restore, false, false, 0);
+            }
+            card.pack_start(&row, false, false, 0);
+            if self.compare_rev.get() == rev.id {
+                let old_text = blocks::plain_text(&rev.content);
+                let ops = diff::diff_words(&old_text, &current_text);
+                let mut markup = String::from("<b>");
+                markup.push_str(&if english() { "Earlier version → current" } else { "Frühere Fassung → aktuell" });
+                markup.push_str("</b>\n");
+                for op in &ops {
+                    match op {
+                        diff::DiffOp::Equal(s) => {
+                            markup.push_str(&blocks::escape_html(s.trim_end()));
+                            markup.push(' ');
+                        }
+                        diff::DiffOp::Delete(s) => {
+                            markup.push_str(&format!(
+                                "<span foreground=\"#DC2626\" strikethrough=\"true\">{}</span> ",
+                                blocks::escape_html(s.trim_end())
+                            ));
+                        }
+                        diff::DiffOp::Insert(s) => {
+                            markup.push_str(&format!(
+                                "<span foreground=\"#15803D\">{}</span> ",
+                                blocks::escape_html(s.trim_end())
+                            ));
+                        }
+                    }
+                }
+                let cmp = lbl("", "pica-acard-meta");
+                cmp.set_markup(&markup);
+                cmp.set_line_wrap(true);
+                cmp.set_margin_top(4);
+                card.pack_start(&cmp, false, false, 0);
+            }
+            self.tab_box.pack_start(&card, false, false, 0);
+        }
+    }
+}
+
+impl App {
+    pub fn remove_taxonomy(&self, kind: usize, id: i64) {
+        let Some(mut article) = self.current_article() else { return };
+        match kind {
+            0 => article.category_ids.retain(|x| *x != id),
+            1 => article.tag_ids.retain(|x| *x != id),
+            _ => article.series_ids.retain(|x| *x != id),
+        }
+        self.set_article(article);
+        self.touch_edit();
+        self.refresh_editor_meta();
+        self.refresh_tab();
+        self.refresh_sidebar();
+    }
+
+    pub fn add_taxonomy(&self, kind: usize, id: i64) {
+        let Some(mut article) = self.current_article() else { return };
+        let target = match kind {
+            0 => &mut article.category_ids,
+            1 => &mut article.tag_ids,
+            _ => &mut article.series_ids,
+        };
+        if !target.contains(&id) {
+            target.push(id);
+        }
+        self.set_article(article);
+        self.touch_edit();
+        self.refresh_editor_meta();
+        self.refresh_tab();
+        self.refresh_sidebar();
+    }
+
+    pub fn remove_author(&self, id: i64) {
+        let Some(mut article) = self.current_article() else { return };
+        article.author_ids.retain(|x| *x != id);
+        article.ppma_authors.retain(|x| *x != id);
+        self.set_article(article);
+        self.touch_edit();
+        self.refresh_editor_meta();
+        self.refresh_tab();
+    }
+
+    pub fn move_author(&self, id: i64, up: bool) {
+        let Some(mut article) = self.current_article() else { return };
+        let list = if article.ppma_authors.is_empty() {
+            &mut article.author_ids
+        } else {
+            &mut article.ppma_authors
+        };
+        if let Some(pos) = list.iter().position(|x| *x == id) {
+            let target = if up {
+                pos.checked_sub(1)
+            } else if pos + 1 < list.len() {
+                Some(pos + 1)
+            } else {
+                None
+            };
+            if let Some(target) = target {
+                list.swap(pos, target);
+            }
+        }
+        self.set_article(article);
+        self.touch_edit();
+        self.refresh_editor_meta();
+        self.refresh_tab();
+    }
+
+    pub fn set_source_list(&self, sources: Vec<Source>) {
+        if let Some(mut article) = self.current_article() {
+            article.sources = sources;
+            self.set_article(article);
+        }
+        self.touch_edit();
+        self.refresh_tab();
+    }
+
+    pub fn send_note_async(&self, post_id: i64, parent: Option<i64>, text: &str) {
+        if self.preview {
+            let mut notes = self.notes.borrow_mut();
+            let id = notes.iter().map(|n| n.id).max().unwrap_or(30) + 1;
+            notes.push(crate::wp::Note {
+                id,
+                parent: parent.unwrap_or(0),
+                author: "Name Eins".into(),
+                text: text.to_string(),
+                resolved: false,
+                date: String::new(),
+            });
+            drop(notes);
+            self.refresh_tab();
+            return;
+        }
+        let client = WpClient::clone(&self.client.borrow());
+        let app = self.clone();
+        let text = text.to_string();
+        spawn_result(
+            move || client.create_note(post_id, &text, parent),
+            move |result| {
+                match result {
+                    Ok(()) => app.set_status(&tr("Notiz gesendet", "Note sent")),
+                    Err(err) => app.set_status(&err.user_message(english())),
+                }
+                app.reload_notes_async();
+            },
+        );
+    }
+
+    pub fn resolve_note_async(&self, note_id: i64) {
+        if self.preview {
+            for n in self.notes.borrow_mut().iter_mut() {
+                if n.id == note_id {
+                    n.resolved = true;
+                }
+            }
+            self.refresh_tab();
+            return;
+        }
+        let client = WpClient::clone(&self.client.borrow());
+        let app = self.clone();
+        spawn_result(
+            move || client.resolve_note(note_id, true),
+            move |result| {
+                match result {
+                    Ok(()) => app.set_status(&tr("Notiz erledigt", "Note resolved")),
+                    Err(err) => app.set_status(&err.user_message(english())),
+                }
+                app.reload_notes_async();
+            },
+        );
+    }
+
+    pub fn reload_notes_async(&self) {
+        if self.preview {
+            return;
+        }
+        let Some(article) = self.current_article() else { return };
+        if article.remote_id <= 0 {
+            return;
+        }
+        let client = WpClient::clone(&self.client.borrow());
+        let app = self.clone();
+        spawn_result(
+            move || client.list_notes(article.remote_id).unwrap_or_default(),
+            move |notes| {
+                *app.notes.borrow_mut() = notes;
+                if app.tab.get() == 3 {
+                    app.refresh_tab();
+                }
+            },
+        );
+    }
+
+    pub fn restore_revision(&self, rev: &crate::wp::Revision) {
+        if self.preview {
+            self.set_status(&tr("Vorschau: Wiederherstellen ist hier nicht aktiv", "Preview: restore is not active here"));
+            return;
+        }
+        let Some(mut article) = self.current_article() else { return };
+        article.title = rev.title.clone();
+        article.content = rev.content.clone();
+        article.excerpt = rev.excerpt.clone();
+        article.pending_upload = true;
+        self.set_article(article.clone());
+        let (blocks, _) = blocks::parse_blocks(&article.content);
+        *self.blocks.borrow_mut() = blocks;
+        self.title_entry.set_text(&article.title);
+        self.rebuild_editor();
+        self.touch_edit();
+        self.upload_async(false);
+        self.set_status(&tr("Fassung wiederhergestellt", "Revision restored"));
+    }
+}

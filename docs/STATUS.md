@@ -11,50 +11,72 @@ replaces the Qt prototype notes; the old status text stays in the FinnOS
 
 ## Checked here
 
+All visual checks happen in the running `finnos` VM through
+`scripts/vm-test.sh <screen>`. The script deploys the release binary into the
+guest and captures the window with `virsh screenshot`.
+
 | Check | How | Result |
 | --- | --- | --- |
-| Unit tests | `cargo test --offline` on the rebuild host | 55 passed, 0 failed |
-| Release build | `cargo build --release --offline` | binary at `target/release/finn-pica`, prints `finn-pica 0.1.1` |
-| Preview screens | `scripts/screenshots.sh` with the app running on X11 | six PNGs in `docs/screenshots`, each window 1160x720 |
-| Archive | `scripts/package.sh` with the publisher key | `.finnapp` verified with `finn-sdk verify` |
-| Install | `scripts/install.sh` into a temporary `XDG_DATA_HOME` | bundle, registry line and desktop file written, binary starts with `--version` |
-| Uninstall | `scripts/install.sh --uninstall` | bundle, registry line and desktop file removed |
+| Unit tests | `cargo test --offline` | 63 passed, 0 failed |
+| Release build | `cargo build --release --offline` | binary prints `finn-pica 0.1.2-dev` |
+| VM preview screens | `scripts/vm-test.sh` for 16 screens | all 16 render real UI, 1620x1020 crops |
+| Design comparison | editor crop against `docs/reference/editor.png` | left rail 220, right rail 300, white canvas, blue buttons, dark search, toolbar match the reference layout |
+| Archive | `scripts/package.sh` (0.1.1 run) | signed archive verifies with `finn-sdk verify` |
 
-The unit tests cover:
+Implemented in this port:
 
-- block parsing and lossless round trip (free HTML, nested blocks, unknown
-  blocks, malformed JSON, unclosed blocks, footnotes, note ids, separators)
-- editing padding: paragraph, heading, flat list, quote with citation
-- image credit line and the checklist rules (required and hint fields,
-  gallery handling, featured image credit)
-- WordPress parsing: site URL rules, basic auth header, site info, user
-  capabilities, post payload with marker slug, error mapping, terms
-- draft store: atomic save and load, file mode 0600, no password field, site
-  URL matching
-- sync decisions: create, update, conflict, read-only, conflict copy,
-  baseline update
-- taxonomy text conversion and topic filter labels
+- shell: 1600x1000 glass window, 220 px left rail, white editor canvas with
+  centred 700 px measure, 300 px right rail with five tabs and a required
+  counter on Prüfen; Fokus mode hides both rails
+- left rail: site tile/name/host, blue new-article button, dark search,
+  five status groups with counts, article cards with badge, account footer
+- header: save dot with state and time, site/user line, status dropdown,
+  Fokus, Vorschau, Exportieren, blue "Zur Prüfung einreichen"
+- editor: title, byline, inline formatting toolbar (B, I, S, Link,
+  Markieren, Code, Fußnote) plus move/delete; inline HTML round trip via
+  character formats; image block with caption, credit state and warning;
+  quote with citation; locked blocks stay verbatim; footnotes block; block
+  inserter dialog with search and two groups; word/read-time line
+- right rail: Beitrag (featured image with credit state, authors with
+  reorder/remove, categories, series, tags with add/remove, excerpt),
+  Quellen (source list toggle, add/edit sources, insert footnote marker),
+  Prüfen (required/hint items, check and submit), Notizen (threaded notes
+  with reply and resolve over the WordPress comments API), Versionen
+  (revision list, word diff, restore)
+- dialogs: Bild und Nachweis, media picker with upload, link, conflict with
+  side-by-side comparison plus copy/online actions, export (DOCX, ODT, PDF,
+  HTML), source editor, note composer, status picker, offline overview,
+  login card, read-only banner
+- engine: sources/featured credit/series/ppma meta in the REST payload,
+  WordPress media/revisions/notes/statuses/series endpoints, ZIP-based
+  DOCX/ODT writers, minimal PDF writer, word diff, 63 unit tests
 
 ## Not checked here
 
-- A live WordPress site. The REST client was compiled and its parsing was
-  unit tested, but no request went to a real WordPress install from the
-  rebuild host.
-- The dev VM or real FinnOS hardware. The app ran on the host desktop under
-  X11. The finn-ui shell (Wayland, preferences, window controls) was verified
-  in FinnOS for the system apps, not again for Pica.
-- The Store install path in FinnOS. The curated entry and the download
-  handling in the store controller are prepared separately and need the
-  FinnOS review plus one run on the dev VM with the real archive.
+- Live WordPress round trips for media upload, notes, revisions, statuses
+  and series. The requests compile and the parsers are unit tested, but no
+  call went to a real WordPress install in this session.
+- The Store install path and the FinnOS pull request; both are on hold until
+  the parity list below is closed.
+- Dark theme in the VM (the CSS follows the FinnUI dark preference; only the
+  light theme was screenshotted).
+- Opening exported DOCX/ODT/PDF files in Office or LibreOffice.
 
-## Known limits of 0.1.1
+## Known limits of the current port
 
 These are honest gaps, not hidden bugs:
 
-- Block text is edited as plain text. A block whose stored inner markup has
-  inline tags (`<strong>`, links, highlight) loses that markup when its text
-  is changed; untouched blocks keep their markup because the raw source is
-  written back. Phase 2 adds the inline formatting toolbar.
+- Inline formatting covers bold, italic, strikethrough, link, highlight,
+  code, superscript and subscript via tags. Lines are edited per block; a
+  paragraph split by Enter inside a block is not implemented.
+- The image block shows a placeholder with file name instead of loading the
+  remote thumbnail.
+- Table, gallery, details, video, audio, file, media-text, embed, button and
+  more blocks stay locked boxes, as in the Qt reference.
+- PDF export is a plain text layout without images; DOCX and ODT are text
+  documents with heading/quote/code styles.
+- Footnote markers are superscript numbers; WordPress core footnote markup
+  (`data-fn` UUID links) is not generated yet.
 - List blocks with nested list-item child blocks are read-only. Flat legacy
   lists (`<li>` items inside the list block) are editable.
 - Quote and pull quote display their paragraphs as lines; the citation lives

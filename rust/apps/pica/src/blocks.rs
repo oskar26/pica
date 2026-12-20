@@ -426,7 +426,7 @@ pub fn is_editable_name(name: &str) -> bool {
 }
 
 pub fn is_supported(name: &str) -> bool {
-    is_editable_name(name) || matches!(name, "core/separator" | "core/spacer")
+    is_editable_name(name) || matches!(name, "core/separator" | "core/spacer" | "core/image")
 }
 
 /// True when this block can be changed in the editor right now.

@@ -121,9 +121,9 @@ fn main() {
     finn_ui::theme();
 
     let preview_state = args.preview.as_deref().map(preview::build);
-    let glass = GlassWindow::new("Pica", 1160, 720, 18.0);
-    glass.set_tint_alpha(0.76);
-    glass.window().set_size_request(900, 600);
+    let glass = GlassWindow::new("Pica", 1600, 1000, 18.0);
+    glass.set_tint_alpha(0.70);
+    glass.window().set_size_request(980, 620);
 
     let client = wp::WpClient::new();
     let store = store::DraftStore::default();

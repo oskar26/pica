@@ -1,218 +1,590 @@
-//! Block editor: one glass card per block, inserter popover, locked boxes.
+//! Editor canvas: title, byline, block cards, inline formatting toolbar.
 
-use super::*;
+use super::{btn, lbl, App};
 use crate::blocks::{
-    self, editable, editable_text, kind_label, Block, NewBlockKind, INSERTER_KINDS,
+    self, editable, editable_text, image_fields, inline_editable, raw_inner, set_editable_text,
+    set_raw_inner, parse_inline, serialize_inline, InlineFormat, InlineKind,
 };
+use crate::i18n::{english, tr};
+use finn_ui::gtk::{
+    self, glib, prelude::*, Align, Box, Orientation, TextBuffer, TextTag, TextView,
+};
+use finn_ui::style;
+
+fn ensure_tag(buffer: &TextBuffer, kind: &InlineKind) -> gtk::TextTag {
+    let name = match kind {
+        InlineKind::Bold => "bold".to_string(),
+        InlineKind::Italic => "italic".to_string(),
+        InlineKind::Strike => "strike".to_string(),
+        InlineKind::Link { url } => format!("link:{url}"),
+        InlineKind::Mark => "mark".to_string(),
+        InlineKind::Code => "code".to_string(),
+        InlineKind::Sup => "sup".to_string(),
+        InlineKind::Sub => "sub".to_string(),
+    };
+    let Some(table) = buffer.tag_table() else {
+        let tag = TextTag::new(Some(&name));
+        return tag;
+    };
+    let tag = if let Some(tag) = table.lookup(&name) {
+        tag
+    } else {
+        let tag = TextTag::new(Some(&name));
+        match kind {
+            InlineKind::Bold => tag.set_weight(700),
+            InlineKind::Italic => tag.set_style(gtk::pango::Style::Italic),
+            InlineKind::Strike => tag.set_strikethrough(true),
+            InlineKind::Link { .. } => {
+                tag.set_underline(gtk::pango::Underline::Single);
+                tag.set_foreground(Some("#007BFF"));
+            }
+            InlineKind::Mark => tag.set_background(Some("#BFDBFF")),
+            InlineKind::Code => tag.set_family(Some("monospace")),
+            InlineKind::Sup => tag.set_rise(6000),
+            InlineKind::Sub => tag.set_rise(-3000),
+        }
+        table.add(&tag);
+        tag
+    };
+    tag
+}
+
+fn format_kind(name: &str) -> Option<InlineKind> {
+    match name {
+        "bold" => Some(InlineKind::Bold),
+        "italic" => Some(InlineKind::Italic),
+        "strike" => Some(InlineKind::Strike),
+        "mark" => Some(InlineKind::Mark),
+        "code" => Some(InlineKind::Code),
+        "sup" => Some(InlineKind::Sup),
+        "sub" => Some(InlineKind::Sub),
+        other => other
+            .strip_prefix("link:")
+            .map(|url| InlineKind::Link { url: url.to_string() }),
+    }
+}
+
+fn buffer_formats(buffer: &TextBuffer) -> Vec<InlineFormat> {
+    let mut out = Vec::new();
+    let Some(table) = buffer.tag_table() else { return out };
+    let mut names: Vec<String> = Vec::new();
+    let mut iter = buffer.start_iter();
+    while !iter.is_end() {
+        for tag in iter.tags() {
+            if let Some(name) = tag.name() {
+                if !names.contains(&name.to_string()) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        iter.forward_char();
+    }
+    for name in names {
+        let Some(kind) = format_kind(&name) else { continue };
+        let Some(tag) = table.lookup(&name) else { continue };
+        let mut iter = buffer.start_iter();
+        while !iter.is_end() {
+            if iter.starts_tag(Some(&tag)) {
+                let start = iter.offset();
+                let mut end_iter = iter.clone();
+                while !end_iter.is_end() && end_iter.has_tag(&tag) {
+                    end_iter.forward_char();
+                }
+                let end = end_iter.offset();
+                if end > start {
+                    out.push(InlineFormat {
+                        start: start as usize,
+                        end: end as usize,
+                        kind: kind.clone(),
+                    });
+                }
+                iter = end_iter;
+            } else {
+                iter.forward_char();
+            }
+        }
+    }
+    out
+}
+
+fn buffer_text(buffer: &TextBuffer) -> String {
+    let (start, end) = buffer.bounds();
+    buffer.text(&start, &end, true).map(|g| g.to_string()).unwrap_or_default()
+}
 
 impl App {
-    pub fn commit_block_edits(&self) {
-        let content = blocks::serialize_blocks(&self.blocks.borrow());
-        if let Some(record) = self.current.borrow_mut().as_mut() {
-            record.article.content = content;
+    pub fn refresh_editor_meta(&self) {
+        let Some(article) = self.current_article() else { return };
+        let authors: Vec<String> = article
+            .ppma_authors
+            .iter()
+            .map(|id| {
+                self.cat
+                    .borrow()
+                    .authors
+                    .iter()
+                    .find(|t| t.id == *id || t.id + 4 == *id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| format!("Autor {id}"))
+            })
+            .collect();
+        let authors = if authors.is_empty() {
+            article
+                .author_ids
+                .iter()
+                .map(|id| {
+                    self.cat
+                        .borrow()
+                        .authors
+                        .iter()
+                        .find(|t| t.id == *id)
+                        .map(|t| t.name.clone())
+                        .unwrap_or_else(|| format!("Autor {id}"))
+                })
+                .collect::<Vec<_>>()
+        } else {
+            authors
+        };
+        let category = article
+            .category_ids
+            .iter()
+            .map(|id| {
+                self.cat
+                    .borrow()
+                    .categories
+                    .iter()
+                    .find(|t| t.id == *id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| format!("Kategorie {id}"))
+            })
+            .next()
+            .unwrap_or_default();
+        let mut by = String::new();
+        if !authors.is_empty() {
+            by.push_str(&format!("Von {}", authors.join(" und ")));
         }
-        self.touch_edit();
+        if !category.is_empty() {
+            if !by.is_empty() {
+                by.push_str(" · ");
+            }
+            by.push_str(&category);
+        }
+        self.byline.set_text(&by);
+        let text = blocks::serialize_blocks(&self.blocks.borrow());
+        let words = blocks::plain_text(&crate::blocks::serialize_blocks(
+            &self.blocks.borrow(),
+        ))
+        .split_whitespace()
+        .count();
+        let minutes = (words / 200).max(1);
+        self.words_lbl.set_text(&format!(
+            "{} {} · {} {}",
+            minutes,
+            tr("Min. Lesen", "min read"),
+            words,
+            tr("Wörter", "words")
+        ));
+        let _ = text;
+        let editable = article.is_editable_content();
+        self.title_entry.set_sensitive(editable);
+        self.readonly_banner.set_visible(!editable);
+        if !editable {
+            self.readonly_banner.show_all();
+        }
     }
 
-    pub fn rebuild_blocks(&self) {
+    pub fn active_toolbar(&self, index: usize) {
+        self.active_block.set(index);
+        for (i, tb) in self.toolbars.borrow().iter().enumerate() {
+            if i == index {
+                tb.show_all();
+            }
+            tb.set_visible(i == index);
+        }
+        for (i, card) in self.cards.borrow().iter().enumerate() {
+            let ctx = card.style_context();
+            if i == index {
+                ctx.add_class("focused");
+            } else {
+                ctx.remove_class("focused");
+            }
+        }
+    }
+
+    pub fn rebuild_editor(&self) {
         for child in self.blocks_box.children() {
             self.blocks_box.remove(&child);
         }
+        self.views.borrow_mut().clear();
+        self.cards.borrow_mut().clear();
+        self.toolbars.borrow_mut().clear();
         let snapshot = self.blocks.borrow().clone();
+        let editable_doc = self
+            .current_article()
+            .map(|a| a.is_editable_content())
+            .unwrap_or(false);
         for (index, block) in snapshot.iter().enumerate() {
             if block.is_free() && block.inner_html.trim().is_empty() {
+                self.views.borrow_mut().push(None);
                 continue;
             }
-            let card = self.build_block_card(index, block);
+            let (card, view_opt, toolbar) = self.build_block(index, block, editable_doc);
+            self.views.borrow_mut().push(view_opt);
+            self.cards.borrow_mut().push(card.clone());
+            self.toolbars.borrow_mut().push(toolbar.clone());
             self.blocks_box.pack_start(&card, false, false, 0);
         }
-        let inserter = self.build_inserter();
-        let row = Box::new(Orientation::Horizontal, 8);
-        row.set_margin_top(4);
-        row.pack_start(&inserter, false, false, 0);
-        self.blocks_box.pack_start(&row, false, false, 0);
-        self.blocks_box.show_all();
-    }
-
-    fn icon_button(&self, label: &str, tooltip: &str) -> Button {
-        let button = Button::with_label(label);
-        button.set_focus_on_click(false);
-        button.set_tooltip_text(Some(tooltip));
-        style(&button, "pica-icon-btn");
-        button
-    }
-
-    fn build_block_card(&self, index: usize, block: &Block) -> Box {
-        let card = Box::new(Orientation::Vertical, 4);
-        style(&card, "pica-block-card");
-        if block.dirty {
-            card.style_context().add_class("dirty");
-        }
-        let editable_block = editable(block);
-        if !editable_block {
-            card.style_context().add_class("locked");
-        }
-
-        let header = Box::new(Orientation::Horizontal, 4);
-        let mut kind = kind_label(&block.name, english()).to_string();
-        if block.name == "core/heading" {
-            let level = block.attr_i64("level").unwrap_or(2).clamp(1, 6);
-            kind = format!("{kind} H{level}");
-        }
-        if block.name == "core/list" && block.attr_bool("ordered").unwrap_or(false) {
-            kind.push_str(" · 1.");
-        }
-        let kind_lbl = Label::new(Some(&kind));
-        kind_lbl.set_xalign(0.0);
-        style(&kind_lbl, "pica-block-kind");
-        header.pack_start(&kind_lbl, false, false, 0);
-        header.pack_start(&Box::new(Orientation::Horizontal, 0), true, true, 0);
-
-        if !editable_block {
-            let locked = Label::new(Some(&tr("Gesperrt", "Locked")));
-            style(&locked, "pica-card-meta");
-            header.pack_end(&locked, false, false, 0);
+        let plus_row = Box::new(Orientation::Horizontal, 8);
+        plus_row.set_margin_top(4);
+        let plus = btn("+", "pica-plus-btn");
+        plus.set_tooltip_text(Some(&tr("Block hinzufügen", "Add block")));
+        if editable_doc {
+            let app = self.clone();
+            plus.connect_clicked(move |_| app.open_inserter_dialog());
         } else {
-            if block.name == "core/heading" {
-                let level = block.attr_i64("level").unwrap_or(2).clamp(1, 6);
-                let button = self.icon_button(
-                    &format!("H{level}"),
-                    &tr("Überschriftstufe wechseln", "Change heading level"),
-                );
-                let app = self.clone();
-                button.connect_clicked(move |_| {
-                    let next = {
-                        let blocks = app.blocks.borrow();
-                        let current = blocks
-                            .get(index)
-                            .and_then(|b| b.attr_i64("level"))
-                            .unwrap_or(2);
-                        match current {
-                            2 => 3,
-                            3 => 4,
-                            _ => 2,
-                        }
-                    };
-                    {
-                        let mut blocks = app.blocks.borrow_mut();
-                        if let Some(b) = blocks.get_mut(index) {
-                            blocks::set_heading_level(b, next);
-                        }
-                    }
-                    app.commit_block_edits();
-                    app.rebuild_blocks();
-                });
-                header.pack_end(&button, false, false, 0);
-            }
-            if block.name == "core/list" {
-                let ordered = block.attr_bool("ordered").unwrap_or(false);
-                let button = self.icon_button(
-                    if ordered { "1." } else { "•" },
-                    &tr("Listentyp wechseln", "Toggle list type"),
-                );
-                let app = self.clone();
-                button.connect_clicked(move |_| {
-                    {
-                        let mut blocks = app.blocks.borrow_mut();
-                        if let Some(b) = blocks.get_mut(index) {
-                            blocks::toggle_list_ordered(b);
-                        }
-                    }
-                    app.commit_block_edits();
-                    app.rebuild_blocks();
-                });
-                header.pack_end(&button, false, false, 0);
-            }
-            let up = self.icon_button("↑", &tr("Nach oben", "Move up"));
-            let app = self.clone();
-            up.connect_clicked(move |_| app.move_block(index, true));
-            header.pack_end(&up, false, false, 0);
-
-            let down = self.icon_button("↓", &tr("Nach unten", "Move down"));
-            let app = self.clone();
-            down.connect_clicked(move |_| app.move_block(index, false));
-            header.pack_end(&down, false, false, 0);
-
-            let delete = self.icon_button("×", &tr("Block löschen", "Delete block"));
-            let app = self.clone();
-            delete.connect_clicked(move |_| app.delete_block(index));
-            header.pack_end(&delete, false, false, 0);
+            plus.set_sensitive(false);
         }
-        card.pack_start(&header, false, false, 0);
+        plus_row.pack_start(&plus, false, false, 0);
+        self.blocks_box.pack_start(&plus_row, false, false, 0);
+        self.blocks_box.show_all();
+        self.refresh_editor_meta();
+        for (i, card) in self.cards.borrow().iter().enumerate() {
+            let _ = i;
+            card.show_all();
+        }
+        // Toolbars start hidden until a block gets focus.
+        for tb in self.toolbars.borrow().iter() {
+            tb.set_visible(false);
+        }
+        if let Some(card) = self.cards.borrow().first() {
+            card.style_context().add_class("focused");
+        }
+        for (i, tb) in self.toolbars.borrow().iter().enumerate() {
+            tb.set_visible(i == self.active_block.get());
+        }
+    }
 
-        if !editable_block {
+    fn build_block(
+        &self,
+        index: usize,
+        block: &blocks::Block,
+        doc_editable: bool,
+    ) -> (Box, Option<TextView>, Box) {
+        let card = Box::new(Orientation::Vertical, 4);
+        style(&card, "pica-block");
+        card.set_halign(gtk::Align::Fill);
+
+        let toolbar = Box::new(Orientation::Horizontal, 2);
+        style(&toolbar, "pica-toolbar");
+        toolbar.set_halign(Align::Start);
+
+        let is_editable_block = editable(block) && doc_editable;
+        if block.is_free() || !editable(block) {
+            style(&card, "pica-locked");
+            if block.name != "core/footnotes" {
+                let row = Box::new(Orientation::Horizontal, 6);
+                row.pack_start(&lbl(&tr("Bleibt unverändert", "Stays unchanged"), "pica-locked-label"), true, true, 0);
+                card.pack_start(&row, false, false, 0);
+            }
+            if block.name == "core/footnotes" {
+                let article = self.current_article().unwrap_or_default();
+                let text = if article.sources.is_empty() {
+                    tr("Quellenliste (leer)", "Source list (empty)").to_string()
+                } else {
+                    article
+                        .sources
+                        .iter()
+                        .enumerate()
+                        .map(|(i, s)| {
+                            let mut line = format!("[{}] {}", i + 1, s.title);
+                            if !s.who.is_empty() {
+                                line.push_str(&format!(", {}", s.who));
+                            }
+                            if !s.retrieved.is_empty() {
+                                line.push_str(&format!(", {} {}", tr("abgerufen am", "retrieved"), s.retrieved));
+                            }
+                            if !s.link.is_empty() {
+                                line.push_str(&format!(", {}", s.link));
+                            }
+                            line
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                let body = lbl(&text, "pica-footnotes");
+                body.set_line_wrap(true);
+                card.pack_start(&body, false, false, 0);
+                return (card, None, toolbar);
+            }
             let preview = blocks::plain_text(&block.inner_html.replace("><", "> <"));
             let preview = preview.split_whitespace().collect::<Vec<_>>().join(" ");
             let text = if preview.is_empty() {
-                tr(
-                    "Wird unverändert zurückgeschrieben.",
-                    "Written back unchanged.",
-                )
+                tr("Wird unverändert zurückgeschrieben.", "Written back unchanged.").to_string()
             } else {
-                let mut text: String = preview.chars().take(180).collect();
-                if preview.chars().count() > 180 {
-                    text.push('…');
+                let mut t: String = preview.chars().take(220).collect();
+                if preview.chars().count() > 220 {
+                    t.push('…');
                 }
-                text
+                t
             };
-            let source = Label::new(Some(&text));
-            source.set_xalign(0.0);
-            source.set_line_wrap(true);
-            source.set_selectable(true);
-            style(&source, "pica-block-source");
-            card.pack_start(&source, false, false, 0);
-            return card;
+            let body = lbl(&text, "pica-block-text");
+            body.set_line_wrap(true);
+            card.pack_start(&body, false, false, 0);
+            return (card, None, toolbar);
         }
 
-        match block.name.as_str() {
-            "core/separator" => {
-                let line = Label::new(Some("———————"));
-                line.set_xalign(0.0);
-                style(&line, "pica-block-source");
-                card.pack_start(&line, false, false, 0);
+        if block.name == "core/image" {
+            let fields = image_fields(block);
+            let imagebox = Box::new(Orientation::Vertical, 6);
+            style(&imagebox, "pica-imageblock");
+            let frame = Box::new(Orientation::Vertical, 0);
+            style(&frame, "pica-imageframe");
+            let name = fields
+                .url
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(if fields.alt.is_empty() { "Bild" } else { &fields.alt });
+            let flabel = lbl(name, "");
+            flabel.set_halign(Align::Center);
+            flabel.set_valign(Align::Center);
+            flabel.set_hexpand(true);
+            flabel.set_vexpand(true);
+            frame.pack_start(&flabel, true, true, 0);
+            imagebox.pack_start(&frame, false, false, 0);
+            if !fields.caption.is_empty() {
+                let cap = lbl(&fields.caption, "pica-acard-meta");
+                cap.set_line_wrap(true);
+                imagebox.pack_start(&cap, false, false, 0);
             }
-            "core/spacer" => {
+            let credit = blocks::image_credit_line(
+                &fields.credit_creator,
+                &fields.credit_origin,
+                &fields.credit_license,
+            );
+            if credit.is_empty() {
+                imagebox.pack_start(
+                    &lbl(&tr("Bildnachweis fehlt (Pflicht).", "Image credit missing (required)."), "pica-warn-text"),
+                    false,
+                    false,
+                    0,
+                );
+            } else {
+                imagebox.pack_start(&lbl(&credit, "pica-ok-text"), false, false, 0);
+            }
+            let links = Box::new(Orientation::Horizontal, 8);
+            if doc_editable {
+                let pick = btn(&tr("Bild auswählen", "Choose image"), "pica-link");
+                let app = self.clone();
+                pick.connect_clicked(move |_| app.open_media_picker(Some(index)));
+                let edit = btn(&tr("Bildnachweis ändern", "Edit credit"), "pica-link");
+                let app = self.clone();
+                edit.connect_clicked(move |_| app.open_image_dialog(Some(index)));
+                links.pack_start(&pick, false, false, 0);
+                links.pack_start(&edit, false, false, 0);
+            }
+            imagebox.pack_start(&links, false, false, 0);
+            card.pack_start(&toolbar, false, false, 0);
+            self.fill_block_controls(&toolbar, index, None, doc_editable);
+            card.pack_start(&imagebox, false, false, 0);
+            card.set_margin_top(4);
+            card.set_margin_bottom(4);
+            return (card, None, toolbar);
+        }
+
+        if block.name == "core/separator" || block.name == "core/spacer" {
+            card.pack_start(&toolbar, false, false, 0);
+            self.fill_block_controls(&toolbar, index, None, doc_editable);
+            let text = if block.name == "core/separator" {
+                "————————————————".to_string()
+            } else {
                 let height = block.attr_str("height").unwrap_or("100px");
-                let label = Label::new(Some(&format!("Abstand {height}")));
-                label.set_xalign(0.0);
-                style(&label, "pica-block-source");
-                card.pack_start(&label, false, false, 0);
+                format!("{} {height}", tr("Abstand", "Spacer"))
+            };
+            card.pack_start(&lbl(&text, "pica-sep"), false, false, 0);
+            return (card, None, toolbar);
+        }
+
+        let inline = inline_editable(block);
+        let (text, formats) = if inline {
+            parse_inline(&raw_inner(block))
+        } else {
+            (editable_text(block), Vec::new())
+        };
+
+        let view = TextView::new();
+        view.set_wrap_mode(gtk::WrapMode::WordChar);
+        view.set_accepts_tab(false);
+        view.set_left_margin(2);
+        view.set_right_margin(2);
+        view.set_top_margin(2);
+        view.set_bottom_margin(2);
+        let mut css_class = "pica-block-text";
+        match block.name.as_str() {
+            "core/heading" => {
+                let level = block.attr_i64("level").unwrap_or(2);
+                css_class = if level <= 2 { "pica-h2" } else { "pica-h3" };
             }
-            _ => {
-                let text = editable_text(block);
-                let view = text_view(&text, "pica-block-text");
-                fit_view(&view, &text);
-                if let Some(buffer) = view.buffer() {
-                    let app = self.clone();
-                    let card_ref = card.clone();
-                    let view_ref = view.clone();
-                    buffer.connect_changed(move |buffer| {
-                        if app.suppress.get() {
-                            return;
-                        }
-                        let (start, end) = buffer.bounds();
-                        let text = buffer
-                            .text(&start, &end, true)
-                            .map(|g| g.to_string())
-                            .unwrap_or_default();
-                        {
-                            let mut blocks = app.blocks.borrow_mut();
-                            if let Some(b) = blocks.get_mut(index) {
-                                blocks::set_editable_text(b, &text);
-                            }
-                        }
-                        card_ref.style_context().add_class("dirty");
-                        fit_view(&view_ref, &text);
-                        app.commit_block_edits();
-                    });
-                }
-                card.pack_start(&view, false, false, 0);
+            "core/quote" | "core/pullquote" => css_class = "pica-quote",
+            "core/code" | "core/preformatted" | "core/verse" => css_class = "pica-code",
+            _ => {}
+        }
+        style(&view, "pica-block-text");
+        style(&view, css_class);
+        view.set_editable(is_editable_block);
+        view.set_cursor_visible(is_editable_block);
+        card.pack_start(&toolbar, false, false, 0);
+        if is_editable_block {
+            self.fill_block_controls(&toolbar, index, Some(&view), doc_editable);
+        }
+        card.pack_start(&view, false, false, 0);
+        if matches!(block.name.as_str(), "core/quote" | "core/pullquote") {
+            if let Some(cite) = block.attr_str("citation").filter(|c| !c.is_empty()) {
+                card.pack_start(&lbl(&format!("— {cite}"), "pica-acard-meta"), false, false, 0);
             }
         }
-        card
+
+        let buffer = view.buffer().expect("text view buffer");
+        self.suppress.set(true);
+        buffer.set_text(&text);
+        if inline {
+            for f in &formats {
+                let tag = ensure_tag(&buffer, &f.kind);
+                let start = buffer.iter_at_offset(f.start.min(text.chars().count()) as i32);
+                let end = buffer.iter_at_offset(f.end.min(text.chars().count()) as i32);
+                buffer.apply_tag(&tag, &start, &end);
+            }
+        }
+        self.suppress.set(false);
+
+        let lines = text.lines().count().max(1) as i32;
+        view.set_size_request(-1, (16 + lines * 20).clamp(28, 520));
+
+        if is_editable_block {
+            let app = self.clone();
+            let buf = buffer.clone();
+            let view_ref = view.clone();
+            buf.connect_changed(move |b| {
+                if app.suppress.get() {
+                    return;
+                }
+                let text_now = buffer_text(b);
+                {
+                    let mut blocks = app.blocks.borrow_mut();
+                    if let Some(block) = blocks.get_mut(index) {
+                        if inline_editable(block) {
+                            let formats = buffer_formats(b);
+                            let html = serialize_inline(&text_now, &formats);
+                            set_raw_inner(block, &html);
+                        } else {
+                            set_editable_text(block, &text_now);
+                        }
+                    }
+                }
+                let lines = text_now.lines().count().max(1) as i32;
+                view_ref.set_size_request(-1, (16 + lines * 20).clamp(28, 520));
+                app.commit_blocks();
+            });
+            let app = self.clone();
+            let buf = buffer.clone();
+            view.connect_focus_in_event(move |_, _| {
+                app.active_toolbar(index);
+                if let Some((start, end)) = buf.selection_bounds() {
+                    app.selection.borrow_mut().replace((start.offset() as usize, end.offset() as usize));
+                }
+                glib::Propagation::Proceed
+            });
+            let app = self.clone();
+            let buf = buffer.clone();
+            buf.connect_mark_set(move |b, _, mark| {
+                if app.active_block.get() != index {
+                    return;
+                }
+                if mark.name().as_deref() == Some("insert")
+                    || mark.name().as_deref() == Some("selection_bound")
+                {
+                    if let Some((start, end)) = b.selection_bounds() {
+                        app.selection
+                            .borrow_mut()
+                            .replace((start.offset() as usize, end.offset() as usize));
+                    }
+                }
+            });
+        }
+        (card, Some(view), toolbar)
     }
 
-    fn move_block(&self, index: usize, up: bool) {
+    /// Fills a block toolbar with the formatting buttons and block controls.
+    fn fill_block_controls(
+        &self,
+        toolbar: &Box,
+        index: usize,
+        view: Option<&TextView>,
+        doc_editable: bool,
+    ) {
+        if doc_editable {
+            if let Some(view) = view {
+                let buffer = view.buffer().expect("buffer");
+                let formats: [(&str, InlineKind); 7] = [
+                    ("B", InlineKind::Bold),
+                    ("I", InlineKind::Italic),
+                    ("S", InlineKind::Strike),
+                    ("Link", InlineKind::Link { url: String::new() }),
+                    ("Markieren", InlineKind::Mark),
+                    ("Code", InlineKind::Code),
+                    ("Fußnote", InlineKind::Sup),
+                ];
+                for (label, kind) in formats {
+                    let b = btn(label, "pica-toolbar-btn");
+                    if matches!(kind, InlineKind::Link { .. }) {
+                        let app = self.clone();
+                        b.connect_clicked(move |_| app.open_link_dialog(index));
+                    } else {
+                        let app = self.clone();
+                        let buf = buffer.clone();
+                        let kind = kind.clone();
+                        b.connect_clicked(move |_| {
+                            let Some((start, end)) = buf.selection_bounds() else {
+                                return;
+                            };
+                            let tag = ensure_tag(&buf, &kind);
+                            if start.has_tag(&tag) {
+                                buf.remove_tag(&tag, &start, &end);
+                            } else {
+                                buf.apply_tag(&tag, &start, &end);
+                            }
+                            app.commit_blocks();
+                        });
+                    }
+                    toolbar.pack_start(&b, false, false, 0);
+                }
+            }
+            let up = btn("↑", "pica-toolbar-btn");
+            let app = self.clone();
+            up.connect_clicked(move |_| app.move_block(index, true));
+            let down = btn("↓", "pica-toolbar-btn");
+            let app = self.clone();
+            down.connect_clicked(move |_| app.move_block(index, false));
+            let del = btn("×", "pica-toolbar-btn");
+            let app = self.clone();
+            del.connect_clicked(move |_| app.delete_block(index));
+            toolbar.pack_start(&up, false, false, 0);
+            toolbar.pack_start(&down, false, false, 0);
+            toolbar.pack_start(&del, false, false, 0);
+        }
+    }
+
+    pub fn commit_blocks(&self) {
+        let content = blocks::serialize_blocks(&self.blocks.borrow());
+        if let Some(mut article) = self.current_article() {
+            article.content = content;
+            self.set_article(article);
+        }
+        self.touch_edit();
+        self.refresh_editor_meta();
+    }
+
+    pub fn move_block(&self, index: usize, up: bool) {
         let target = if up {
             index.checked_sub(1)
         } else {
@@ -223,66 +595,43 @@ impl App {
         if target >= blocks.len() {
             return;
         }
-        if !editable(&blocks[index]) || !editable(&blocks[target]) {
-            drop(blocks);
-            self.set_status(&tr(
-                "Gesperrte Blöcke werden nicht verschoben",
-                "Locked blocks are not moved",
-            ));
-            return;
-        }
         blocks.swap(index, target);
         drop(blocks);
-        self.commit_block_edits();
-        self.rebuild_blocks();
+        self.commit_blocks();
+        self.rebuild_editor();
     }
 
-    fn delete_block(&self, index: usize) {
+    pub fn delete_block(&self, index: usize) {
         {
             let mut blocks = self.blocks.borrow_mut();
-            if index >= blocks.len() || !editable(&blocks[index]) {
+            if index >= blocks.len() {
                 return;
             }
             blocks.remove(index);
         }
-        self.commit_block_edits();
-        self.rebuild_blocks();
+        self.commit_blocks();
+        self.rebuild_editor();
     }
 
-    pub fn append_block(&self, kind: NewBlockKind) {
+    pub fn insert_block(&self, kind: blocks::NewBlockKind) {
         let block = kind.create();
-        self.blocks.borrow_mut().push(block);
-        self.commit_block_edits();
-        self.rebuild_blocks();
+        let insert_at = (self.active_block.get() + 1).min(self.blocks.borrow().len());
+        self.blocks.borrow_mut().insert(insert_at, block);
+        self.commit_blocks();
+        self.rebuild_editor();
     }
 
-    fn build_inserter(&self) -> gtk::MenuButton {
-        let menu_button = gtk::MenuButton::new();
-        menu_button.set_label(&tr("+ Block", "+ Block"));
-        menu_button.set_focus_on_click(false);
-        style(&menu_button, "pica-action-btn");
-        let popover = gtk::Popover::new(Some(&menu_button));
-        let list = Box::new(Orientation::Vertical, 4);
-        list.set_margin_start(8);
-        list.set_margin_end(8);
-        list.set_margin_top(8);
-        list.set_margin_bottom(8);
-        for kind in INSERTER_KINDS {
-            let button = Button::with_label(kind.label(english()));
-            button.set_relief(gtk::ReliefStyle::None);
-            button.set_focus_on_click(false);
-            style(&button, "pica-action-btn");
-            let app = self.clone();
-            let popover_ref = popover.clone();
-            let kind = *kind;
-            button.connect_clicked(move |_| {
-                popover_ref.popdown();
-                app.append_block(kind);
-            });
-            list.pack_start(&button, false, false, 0);
+    /// Add a superscript marker at the active block's caret (for footnotes).
+    pub fn insert_superscript(&self, index: usize, text: &str) {
+        let view = self.views.borrow().get(index).cloned().flatten();
+        if let Some(view) = view {
+            let buffer = view.buffer().expect("buffer");
+            let tag = ensure_tag(&buffer, &InlineKind::Sup);
+            buffer.insert(&mut buffer.end_iter(), text);
+            let end = buffer.end_iter();
+            let chars = text.chars().count() as i32;
+            let start = buffer.iter_at_offset((end.offset() - chars).max(0));
+            buffer.apply_tag(&tag, &start, &end);
         }
-        popover.add(&list);
-        menu_button.set_popover(Some(&popover));
-        menu_button
     }
 }

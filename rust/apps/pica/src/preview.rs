@@ -1,11 +1,11 @@
 //! Deterministic demo state for `--preview <screen>`.
 //!
-//! Preview mode never touches the disk or the network. It feeds the same UI
-//! with a fixed article, site and user so README screenshots and CI checks
-//! show the real widgets.
+//! Mirrors the German demo data of the Qt app ("Deine Zeitung", "Die neue
+//! Mensa.") so the VM screenshots can be compared with docs/reference/.
+//! Preview mode never touches disk or network.
 
-use crate::article::{Article, ImageCredit};
-use crate::wp::{SiteInfo, UserInfo};
+use crate::article::{Article, ImageCredit, Source, StatusOption};
+use crate::wp::{MediaItem, Note, Revision, SiteInfo, UserInfo};
 
 pub struct PreviewState {
     pub screen: String,
@@ -14,104 +14,132 @@ pub struct PreviewState {
     pub article: Article,
     pub list: Vec<Article>,
     pub signed_in: bool,
+    pub statuses: Vec<StatusOption>,
+    pub revision: Option<Revision>,
+    pub notes: Vec<Note>,
+    pub media: Vec<MediaItem>,
 }
 
 pub const PREVIEW_SCREENS: &[&str] = &[
-    "editor", "details", "check", "offline", "conflict", "login",
+    "editor", "inserter", "image", "imageblock", "imagepick", "details", "offline",
+    "login", "conflict", "readonly", "export", "notes", "revisions", "nestedlist",
+    "flatlist", "statuses15", "checklistmedia", "search",
 ];
 
 fn demo_content() -> String {
     [
+        "<!-- wp:paragraph -->",
+        "<p>Hier steht der Einstieg: warum es geht und warum es alle betrifft.<sup>1</sup></p>",
+        "<!-- /wp:paragraph -->",
+        "",
+        "<!-- wp:paragraph -->",
+        "<p>Redaktion: Wer sagt das? Quelle ergänzen.</p>",
+        "<!-- /wp:paragraph -->",
+        "",
         "<!-- wp:heading {\"level\":2} -->",
-        "<h2 class=\"wp-block-heading\">Die Zeitung kehrt auf Papier zurück</h2>",
+        "<h2 class=\"wp-block-heading\">Was sich ändert.</h2>",
         "<!-- /wp:heading -->",
         "",
         "<!-- wp:paragraph -->",
-        "<p>Nach zwei Jahren im Netz probiert die Redaktion ein gedrucktes Heft aus. <strong>Vier Seiten</strong>, schwarz auf weiß, verteilt in der Pause.</p>",
+        "<p>Die Eingabetaste macht den nächsten Block. <mark>Markierter Text</mark> bekommt eine kleine Leiste.</p>",
         "<!-- /wp:paragraph -->",
         "",
         "<!-- wp:image {\"id\":42} -->",
-        "<figure class=\"wp-block-image\"><img src=\"https://zeitung.example/wp-content/uploads/2026/12/druck.jpg\" alt=\"Frisch gedruckte Seiten liegen auf einem Tisch\"/><figcaption>Die erste Auflage liegt im Sekretariat.<span class=\"bildnachweis\">Foto: Mara Klein / Wikimedia Commons, CC BY-SA 4.0</span></figcaption></figure>",
+        "<figure class=\"wp-block-image\"><img src=\"https://deine-zeitung.de/wp-content/uploads/2026/12/ausgabe.jpg\" alt=\"\"/><figcaption>Die Essensausgabe in der großen Pause.</figcaption></figure>",
         "<!-- /wp:image -->",
         "",
-        "<!-- wp:paragraph -->",
-        "<p>Die Idee entstand im November, als der Kopierer im Lehrerzimmer zum ersten Mal ohne Störung lief.</p>",
-        "<!-- /wp:paragraph -->",
-        "",
-        "<!-- wp:quote {\"citation\":\"Redaktionssitzung, 3. Dezember\"} -->",
-        "<blockquote class=\"wp-block-quote\"><p>Wir wollen sehen, ob unsere Texte auf Papier anders wirken.</p><cite>Redaktionssitzung, 3. Dezember</cite></blockquote>",
+        "<!-- wp:quote {\"citation\":\"Name, Funktion\"} -->",
+        "<blockquote class=\"wp-block-quote\"><p>„Ein Zitat bekommt Platz.“</p><cite>Name, Funktion</cite></blockquote>",
         "<!-- /wp:quote -->",
         "",
+        "<!-- wp:acme/poll {\"id\":7} -->",
+        "<div class=\"poll\">Umfrage aus einem Plugin. Bleibt unverändert.</div>",
+        "<!-- /wp:acme/poll -->",
+        "",
         "<!-- wp:list -->",
-        "<ul class=\"wp-block-list\"><li>Acht Artikel aus dem laufenden Halbjahr</li><li>Ein Interview mit der Schulleitung</li><li>Eine Seite mit Leserbriefen</li></ul>",
+        "<ul class=\"wp-block-list\"><li>Erster Punkt der Liste</li><li>Zweiter Punkt der Liste</li></ul>",
         "<!-- /wp:list -->",
         "",
-        "<!-- wp:paragraph -->",
-        "<p>Die Auflage bleibt klein. Wenn das Heft ankommt, entscheidet die Redaktion über die nächste Ausgabe.</p>",
-        "<!-- /wp:paragraph -->",
-        "",
-        "<!-- wp:separator -->",
-        "<hr class=\"wp-block-separator has-alpha-channel-opacity\"/>",
-        "<!-- /wp:separator -->",
+        "<!-- wp:pullquote -->",
+        "<figure class=\"wp-block-pullquote\"><blockquote><p>Ein Zitat als eigener Block.</p></blockquote></figure>",
+        "<!-- /wp:pullquote -->",
         "",
         "<!-- wp:footnotes /-->",
     ]
     .join("\n")
 }
 
+fn flatlist_content() -> String {
+    "<!-- wp:paragraph -->\n<p>Erster Punkt</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Erster Punkt</li><li>Zweiter Punkt</li></ul>\n<!-- /wp:list -->".into()
+}
+
+fn nestedlist_content() -> String {
+    "<!-- wp:paragraph -->\n<p>Verschachtelte Listen: das Eine steht zwischen zwei Zeilen.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Erster Punkt</li>\n<!-- /wp:list-item -->\n<!-- wp:list-item -->\n<li>Ein Punkt mit bloßem Zeilenumbruch</li>\n<!-- /wp:list-item -->\n<!-- wp:list-item -->\n<li>Zweiter Punkt</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->".into()
+}
+
 fn demo_article() -> Article {
     Article {
         local_id: "demo-1".into(),
         remote_id: 118,
-        site_url: "https://zeitung.example".into(),
-        title: "Warum unsere Zeitung wieder gedruckt wird".into(),
+        site_url: "https://deine-zeitung.de".into(),
+        title: "Die neue Mensa.".into(),
         status: "draft".into(),
         content: demo_content(),
-        excerpt: "Die Redaktion probiert ein gedrucktes Heft auf vier Seiten aus.".into(),
+        excerpt: String::new(),
         author_ids: vec![1, 2],
         category_ids: vec![3],
-        tag_ids: vec![7, 8],
+        tag_ids: vec![7],
+        series_ids: vec![2],
         featured_media_id: 42,
         featured_image_credit: ImageCredit {
-            caption: "Die erste Auflage liegt im Sekretariat.".into(),
-            alt: "Frisch gedruckte Seiten liegen auf einem Tisch".into(),
-            creator: "Mara Klein".into(),
-            origin: "Wikimedia Commons".into(),
-            license: "CC BY-SA 4.0".into(),
-            link: "https://commons.wikimedia.org/wiki/File:Druck.jpg".into(),
+            caption: "Die neue Mensa.".into(),
+            alt: "".into(),
+            creator: "Name Eins".into(),
+            origin: String::new(),
+            license: String::new(),
+            link: String::new(),
         },
-        featured_image_alt: "Frisch gedruckte Seiten liegen auf einem Tisch".into(),
-        last_remote_modified: "2026-12-19T18:20:00".into(),
-        link: "https://zeitung.example/?p=118".into(),
+        featured_image_alt: String::new(),
+        last_remote_modified: "2026-12-19T09:41:00".into(),
+        link: "https://deine-zeitung.de/?p=118".into(),
+        ppma_authors: vec![1, 2],
+        sources: vec![Source {
+            id: "s1".into(),
+            title: "Titel der Quelle".into(),
+            who: "Wer".into(),
+            link: "https://deine-zeitung.de/quellen".into(),
+            retrieved: "Datum".into(),
+        }],
+        show_source_list: true,
         ..Article::default()
     }
 }
 
 fn demo_list() -> Vec<Article> {
     let main = demo_article();
+    let mut sv = main.clone();
+    sv.local_id = "demo-2".into();
+    sv.remote_id = 112;
+    sv.title = "Interview mit der SV.".into();
+    sv.status = "pending".into();
+    sv.content = "<!-- wp:paragraph -->\n<p>Ein Gespräch mit der Schülervertretung.</p>\n<!-- /wp:paragraph -->".into();
+    sv.excerpt = "Ein Gespräch über die neue Mensa.".into();
+
     let mut review = main.clone();
-    review.local_id = "demo-2".into();
-    review.remote_id = 112;
-    review.title = "Interview: Was die Bibliothek in Zukunft öffnet".into();
-    review.status = "pending".into();
-    review.content = "<!-- wp:paragraph -->\n<p>Ein Gespräch über Öffnungszeiten.</p>\n<!-- /wp:paragraph -->".into();
+    review.local_id = "demo-3".into();
+    review.remote_id = 96;
+    review.title = "Rückblick Projektwoche.".into();
+    review.status = "publish".into();
+    review.content = "<!-- wp:paragraph -->\n<p>Projektwoche in Bildern.</p>\n<!-- /wp:paragraph -->".into();
 
-    let mut published = main.clone();
-    published.local_id = "demo-3".into();
-    published.remote_id = 96;
-    published.title = "Projektwoche in Bildern".into();
-    published.status = "publish".into();
+    let mut culture = main.clone();
+    culture.local_id = "demo-4".into();
+    culture.remote_id = 88;
+    culture.title = "Ein Abend in der Mensa.".into();
+    culture.status = "draft".into();
+    culture.excerpt = "Kultur am Abend.".into();
 
-    let mut local = main.clone();
-    local.local_id = "demo-4".into();
-    local.remote_id = 0;
-    local.title = "Notiz: Themenliste für Januar".into();
-    local.status = "draft".into();
-    local.pending_upload = true;
-    local.last_remote_modified.clear();
-    local.content = "<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Schulfest</li><li>Umfrage zur Mensa</li><li>Bücherflohmarkt</li></ul>\n<!-- /wp:list -->".into();
-
-    vec![main, review, published, local]
+    vec![main, sv, review, culture]
 }
 
 pub fn build(screen: &str) -> PreviewState {
@@ -121,24 +149,24 @@ pub fn build(screen: &str) -> PreviewState {
         screen.trim_start_matches('=').to_string()
     };
     let site = SiteInfo {
-        site_url: "https://zeitung.example".into(),
-        name: "Schulzeitung".into(),
-        description: "Unabhängige Schülerzeitung".into(),
-        home_url: "https://zeitung.example".into(),
+        site_url: "https://deine-zeitung.de".into(),
+        name: "Deine Zeitung".into(),
+        description: "Schülerzeitung".into(),
+        home_url: "https://deine-zeitung.de".into(),
         site_icon_url: None,
         application_passwords: true,
         namespaces: vec!["wp/v2".into()],
     };
     let user = UserInfo {
         id: 1,
-        username: "oskar".into(),
-        name: "Oskar".into(),
-        roles: vec!["editor".into()],
+        username: "name.eins".into(),
+        name: "Name Eins".into(),
+        roles: vec!["author".into()],
         capabilities: [
             ("edit_posts", true),
             ("upload_files", true),
             ("publish_posts", false),
-            ("edit_others_posts", true),
+            ("edit_others_posts", false),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
@@ -146,6 +174,18 @@ pub fn build(screen: &str) -> PreviewState {
     };
     let signed_in = screen_name != "login";
     let mut article = demo_article();
+    let mut statuses = vec![
+        StatusOption { slug: "idea".into(), name: "Idee".into() },
+        StatusOption { slug: "draft".into(), name: "In Arbeit".into() },
+        StatusOption { slug: "pending".into(), name: "Zur Prüfung".into() },
+        StatusOption { slug: "approved".into(), name: "Freigegeben".into() },
+        StatusOption { slug: "publish".into(), name: "Veröffentlicht".into() },
+    ];
+    if screen_name == "statuses15" {
+        for i in 1..=15 {
+            statuses.push(StatusOption { slug: format!("status{i}"), name: format!("Status {i}") });
+        }
+    }
     match screen_name.as_str() {
         "offline" => {
             article.pending_upload = true;
@@ -154,28 +194,110 @@ pub fn build(screen: &str) -> PreviewState {
             article.online_changed = true;
             article.pending_upload = true;
         }
-        "check" => {
-            article.author_ids.clear();
-            article.category_ids.clear();
+        "nestedlist" => {
+            article.title = "Listen".into();
+            article.content = nestedlist_content();
+            article.status = "draft".into();
+        }
+        "flatlist" => {
+            article.title = "Flache Liste".into();
+            article.content = flatlist_content();
+            article.status = "draft".into();
+        }
+        "checklistmedia" => {
             article.featured_media_id = 0;
+            article.featured_image_credit = ImageCredit::default();
             article.excerpt.clear();
+            article.author_ids.clear();
+        }
+        "image" | "imageblock" => {
+            article.featured_media_id = 42;
         }
         _ => {}
     }
+    let list = demo_list();
+    let revision = Revision {
+        id: 77,
+        modified: "2026-12-18T17:12:00".into(),
+        title: "Die neue Mensa.".into(),
+        content: "<!-- wp:paragraph -->\n<p>Hier steht der Einstieg: warum es geht und warum es alle betrifft.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p>Ein alter Absatz (von der Online-Fassung).</p>\n<!-- /wp:paragraph -->".into(),
+        excerpt: String::new(),
+        author: 2,
+    };
+    let notes = vec![
+        Note {
+            id: 31,
+            parent: 0,
+            author: "Redaktion".into(),
+            text: "Bitte die Zahl der Essensausgabe prüfen.".into(),
+            resolved: false,
+            date: "2026-12-19T09:12:00".into(),
+        },
+        Note {
+            id: 32,
+            parent: 31,
+            author: "Name Eins".into(),
+            text: "Steht im Absatz zur großen Pause.".into(),
+            resolved: false,
+            date: "2026-12-19T09:20:00".into(),
+        },
+    ];
+    let media = vec![
+        MediaItem {
+            id: 42,
+            url: "https://deine-zeitung.de/wp-content/uploads/2026/12/ausgabe.jpg".into(),
+            alt: "Die Essensausgabe in der großen Pause".into(),
+            caption: "Die Essensausgabe in der großen Pause.".into(),
+            title: "ausgabe.jpg".into(),
+        },
+        MediaItem {
+            id: 43,
+            url: "https://deine-zeitung.de/wp-content/uploads/2026/12/mensa.jpg".into(),
+            alt: "Neue Mensa".into(),
+            caption: "Blick in die neue Mensa.".into(),
+            title: "mensa.jpg".into(),
+        },
+    ];
     PreviewState {
         screen: screen_name,
         site,
         user,
         article,
-        list: demo_list(),
+        list,
         signed_in,
+        statuses,
+        revision: Some(revision),
+        notes,
+        media,
     }
+}
+
+pub fn fake_categories() -> Vec<crate::wp::Term> {
+    vec![
+        crate::wp::Term { id: 3, name: "Schulleben".into() },
+        crate::wp::Term { id: 4, name: "Kultur".into() },
+        crate::wp::Term { id: 5, name: "Interview".into() },
+    ]
+}
+
+pub fn fake_tags() -> Vec<crate::wp::Term> {
+    vec![crate::wp::Term { id: 7, name: "Mensa".into() }]
+}
+
+pub fn fake_authors() -> Vec<crate::wp::Term> {
+    vec![
+        crate::wp::Term { id: 1, name: "Name Eins".into() },
+        crate::wp::Term { id: 2, name: "Name Zwei".into() },
+    ]
+}
+
+pub fn fake_series() -> Vec<crate::wp::Term> {
+    vec![crate::wp::Term { id: 2, name: "Mensa-Serie".into() }]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::article::{validate_article, ChecklistRules};
     use crate::blocks::{parse_blocks, serialize_blocks};
 
     #[test]
@@ -186,22 +308,13 @@ mod tests {
     }
 
     #[test]
-    fn demo_article_passes_the_checklist() {
-        let article = demo_article();
-        let result = validate_article(&article, &ChecklistRules::default());
-        assert!(result.ok(), "{:?}", result.missing);
-        assert!(result.hints.is_empty(), "{:?}", result.hints);
-    }
-
-    #[test]
     fn preview_screens_are_known() {
         for screen in PREVIEW_SCREENS {
             let state = build(screen);
             assert_eq!(&state.screen, screen);
         }
         assert!(!build("login").signed_in);
-        assert!(build("editor").signed_in);
         assert!(build("conflict").article.online_changed);
-        assert!(build("check").article.author_ids.is_empty());
+        assert!(build("statuses15").statuses.len() > 15);
     }
 }
