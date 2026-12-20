@@ -74,7 +74,7 @@ fn flatlist_content() -> String {
 }
 
 fn nestedlist_content() -> String {
-    "<!-- wp:paragraph -->\n<p>Verschachtelte Listen: das Eine steht zwischen zwei Zeilen.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Erster Punkt</li>\n<!-- /wp:list-item -->\n<!-- wp:list-item -->\n<li>Ein Punkt mit bloßem Zeilenumbruch</li>\n<!-- /wp:list-item -->\n<!-- wp:list-item -->\n<li>Zweiter Punkt</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->".into()
+    "<!-- wp:paragraph -->\n<p>Verschachtelte Listen: das Eine steht zwischen zwei Zeilen.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Erster Punkt<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Ein Punkt mit bloßem Zeilenumbruch</li>\n<!-- /wp:list-item --></ul></li>\n<!-- /wp:list-item -->\n<!-- wp:list-item -->\n<li>Zweiter Punkt</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->\n\n<!-- wp:list {\"ordered\":true} -->\n<ol class=\"wp-block-list\"><li>Erster Schritt</li><li>Zweiter Schritt</li></ol>\n<!-- /wp:list -->".into()
 }
 
 fn demo_article() -> Article {

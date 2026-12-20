@@ -1,6 +1,6 @@
 //! Modals, pickers, login page, offline overview and preview entry.
 
-use super::{btn, lbl, spawn_result, text_entry, App};
+use super::{btn, lbl, link_btn, spawn_result, text_entry, App};
 use crate::article::{ImageCredit, Source};
 use crate::blocks::{self, image_fields, set_image_fields, ImageFields};
 use crate::diff;
@@ -422,7 +422,7 @@ impl App {
             let thumb_ref = thumb.clone();
             let thumb_url = item.url.clone();
             glib::idle_add_local_once(move || {
-                app_thumb.attach_thumbnail(&thumb_ref, &thumb_url, 72, 48);
+                app_thumb.attach_thumbnail_cover(&thumb_ref, &thumb_url, 72, 48);
             });
             inner.pack_start(&thumb, false, false, 0);
             let col = Box::new(Orientation::Vertical, 2);
@@ -1085,11 +1085,11 @@ impl App {
     }
 
     pub fn open_status_modal(&self) {
-        let card = self.open_modal(&tr("Status wählen", "Choose status"), 380);
+        let card = self.open_modal(&tr("Status wählen", "Choose status"), 420);
         let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
         scroll.set_max_content_height(320);
-        scroll.set_min_content_height(200);
+        scroll.set_min_content_height(220);
         scroll.set_propagate_natural_height(true);
         let list = Box::new(Orientation::Vertical, 4);
         list.set_margin_bottom(8);
@@ -1099,11 +1099,19 @@ impl App {
             .map(|s| (s.to_string(), crate::article::rail_group_label(s, english())))
             .collect();
         let statuses = self.cat.borrow().statuses.clone();
-        let custom: Vec<(String, String)> = statuses
-            .iter()
-            .filter(|s| !base.iter().any(|(slug, _)| slug == &s.slug))
-            .map(|s| (s.slug.clone(), s.name.clone()))
-            .collect();
+        let mut seen_names: Vec<String> = base.iter().map(|(_, n)| n.to_lowercase()).collect();
+        let mut custom: Vec<(String, String)> = Vec::new();
+        for st in statuses.iter() {
+            if base.iter().any(|(slug, _)| slug == &st.slug) {
+                continue;
+            }
+            let lower = st.name.to_lowercase();
+            if seen_names.contains(&lower) {
+                continue;
+            }
+            seen_names.push(lower);
+            custom.push((st.slug.clone(), st.name.clone()));
+        }
         for (title, items) in [tr("Redaktion", "Workflow"), tr("Rubriken & Formate", "Sections & formats")].into_iter().zip([base, custom]) {
             if items.is_empty() {
                 continue;
@@ -1135,6 +1143,7 @@ impl App {
         scroll.add(&list);
         card.pack_start(&scroll, true, true, 0);
         let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
+        cancel.set_margin_top(6);
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         card.pack_start(&cancel, false, false, 0);

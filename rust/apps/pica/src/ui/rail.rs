@@ -1,6 +1,6 @@
 //! Left rail (status groups, article cards) and right rail tabs.
 
-use super::{btn, lbl, spawn_result, text_entry, App};
+use super::{btn, lbl, link_btn, spawn_result, text_entry, App};
 use crate::article::{canonical_credit_line, check_label, rail_group_label, status_label_in, validate_article, Source, RAIL_GROUPS};
 use crate::blocks;
 use crate::diff;
@@ -292,7 +292,7 @@ impl App {
                 let url = m.url.clone();
                 let app_thumb = self.clone();
                 glib::idle_add_local_once(move || {
-                    app_thumb.attach_thumbnail(&frame_ref, &url, 260, 150);
+                    app_thumb.attach_thumbnail_cover(&frame_ref, &url, 280, 150);
                 });
             }
         } else {
@@ -384,7 +384,7 @@ impl App {
             authors.pack_start(&row, false, false, 0);
         }
         if editable {
-            let add = btn(&format!("+ {}", tr("Autor hinzufügen", "Add author")), "pica-link");
+            let add = link_btn(&format!("+ {}", tr("Autor hinzufügen", "Add author")), "pica-link");
             let app = self.clone();
             add.connect_clicked(move |_| app.pick_author());
             authors.pack_start(&add, false, false, 0);
@@ -406,6 +406,7 @@ impl App {
         for id in &article.series_ids {
             let row = Box::new(Orientation::Horizontal, 6);
             style(&row, "pica-row-box");
+            row.set_halign(Align::Start);
             let name = self
                 .cat
                 .borrow()
@@ -425,7 +426,7 @@ impl App {
             series.pack_start(&row, false, false, 0);
         }
         if editable {
-            let add = btn(&format!("+ {}", tr("Serie", "Series")), "pica-link");
+            let add = link_btn(&format!("+ {}", tr("Serie", "Series")), "pica-link");
             let app = self.clone();
             add.connect_clicked(move |_| app.pick_taxonomy(2));
             series.pack_start(&add, false, false, 0);
@@ -468,12 +469,9 @@ impl App {
         }
         excerpt.pack_start(&view, false, false, 0);
         if article.excerpt.trim().is_empty() {
-            excerpt.pack_start(
-                &lbl(&tr("Ein bis zwei Sätze für die Übersicht", "One or two sentences for the overview"), "pica-hint"),
-                false,
-                false,
-                0,
-            );
+            let hint = lbl(&tr("Ein bis zwei Sätze für die Übersicht", "One or two sentences for the overview"), "pica-hint");
+            hint.set_margin_top(4);
+            excerpt.pack_start(&hint, false, false, 0);
         }
         self.tab_box.pack_start(&excerpt, false, false, 0);
     }
@@ -509,7 +507,7 @@ impl App {
             sec.pack_start(&row, false, false, 0);
         }
         if editable {
-            let add = btn(&format!("+ {add_label}"), "pica-link");
+            let add = link_btn(&format!("+ {add_label}"), "pica-link");
             let app = self.clone();
             add.connect_clicked(move |_| pick(&app));
             sec.pack_start(&add, false, false, 0);
@@ -587,7 +585,7 @@ impl App {
             self.tab_box.pack_start(&card, false, false, 0);
         }
         if editable {
-            let add = btn(&format!("+ {}", tr("Quelle", "Source")), "pica-link");
+            let add = link_btn(&format!("+ {}", tr("Quelle", "Source")), "pica-link");
             let app = self.clone();
             add.connect_clicked(move |_| app.open_source_dialog(None));
             self.tab_box.pack_start(&add, false, false, 0);
@@ -729,7 +727,7 @@ impl App {
             self.tab_box.pack_start(&card, false, false, 0);
         }
         if article.remote_id > 0 {
-            let new_note = btn(&format!("+ {}", tr("Neue Notiz", "New note")), "pica-ghost");
+            let new_note = link_btn(&format!("+ {}", tr("Neue Notiz", "New note")), "pica-link");
             let app = self.clone();
             let post_id = article.remote_id;
             new_note.connect_clicked(move |_| app.open_note_dialog(post_id));

@@ -275,28 +275,69 @@ impl App {
 
         let is_editable_block = editable(block) && doc_editable;
         if block.name == "core/list" && blocks::has_real_inner_blocks(block) {
-            card.pack_start(&lbl(&tr("Liste (geschachtelt)", "List (nested)"), "pica-field-label"), false, false, 0);
-            fn walk(blocks: &[blocks::Block], depth: usize, out: &mut Vec<String>) {
-                for b in blocks {
-                    if b.is_free() {
-                        continue;
-                    }
-                    if b.name == "core/list-item" {
-                        let t = blocks::plain_text(&b.inner_html);
-                        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-                        if !t.is_empty() {
-                            out.push(format!("{}• {}", "    ".repeat(depth), t));
+            card.pack_start(&lbl(&tr("Liste", "List"), "pica-field-label"), false, false, 0);
+            // Parse the list HTML into visible marked lines with indentation.
+            let mut lines: Vec<(usize, String, String)> = Vec::new();
+            let html = block.inner_html.clone();
+            let lower = html.to_ascii_lowercase();
+            let mut depth = 0usize;
+            let mut idx = 0usize;
+            let mut ordered_stack: Vec<bool> = Vec::new();
+            let mut counters: Vec<usize> = Vec::new();
+            while idx < lower.len() {
+                if lower[idx..].starts_with("<ul") {
+                    depth += 1;
+                    ordered_stack.push(false);
+                    counters.push(0);
+                    idx += 3;
+                } else if lower[idx..].starts_with("<ol") {
+                    depth += 1;
+                    ordered_stack.push(true);
+                    counters.push(0);
+                    idx += 3;
+                } else if lower[idx..].starts_with("</ul") || lower[idx..].starts_with("</ol") {
+                    depth = depth.saturating_sub(1);
+                    ordered_stack.pop();
+                    counters.pop();
+                    idx += 4;
+                } else if lower[idx..].starts_with("<li") {
+                    let start_tag_end = html[idx..].find('>').map(|o| idx + o + 1).unwrap_or(idx + 3);
+                    let rest_lower = &lower[start_tag_end..];
+                    let end_rel = rest_lower
+                        .find("</li>")
+                        .or_else(|| rest_lower.find("<ul"))
+                        .or_else(|| rest_lower.find("<ol"))
+                        .unwrap_or(rest_lower.len());
+                    let text = blocks::plain_text(&html[start_tag_end..start_tag_end + end_rel]);
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let ordered = *ordered_stack.last().unwrap_or(&false);
+                    let marker = if let Some(count) = counters.last_mut() {
+                        if ordered {
+                            *count += 1;
+                            format!("{}.", *count)
+                        } else {
+                            "•".to_string()
                         }
+                    } else {
+                        "•".to_string()
+                    };
+                    if !text.is_empty() {
+                        lines.push((depth.saturating_sub(1), marker, text));
                     }
-                    if !b.inner_blocks.is_empty() {
-                        walk(&b.inner_blocks, depth + 1, out);
-                    }
+                    idx = start_tag_end + end_rel + 5;
+                } else {
+                    idx += 1;
                 }
             }
-            let mut lines = Vec::new();
-            walk(&block.inner_blocks, 0, &mut lines);
-            for line in lines {
-                card.pack_start(&lbl(&line, "pica-block-text"), false, false, 0);
+            for (lvl, marker, text) in lines {
+                let row = Box::new(Orientation::Horizontal, 8);
+                row.set_margin_start((lvl as i32) * 18);
+                let marker_lbl = lbl(&marker, "pica-bullet");
+                marker_lbl.set_size_request(22, -1);
+                marker_lbl.set_halign(Align::End);
+                row.pack_start(&marker_lbl, false, false, 0);
+                row.pack_start(&lbl(&text, "pica-block-text"), true, true, 0);
+                card.pack_start(&row, false, false, 0);
             }
             return (card, None, toolbar);
         }

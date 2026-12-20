@@ -203,6 +203,19 @@ pub fn lbl(text: &str, class: &str) -> Label {
     l
 }
 
+/// Left-aligned link-style button with an ellipsized, xalign-0 label.
+pub fn link_btn(text: &str, class: &str) -> Button {
+    let b = Button::new();
+    b.set_focus_on_click(false);
+    let l = Label::new(Some(text));
+    l.set_xalign(0.0);
+    b.add(&l);
+    if !class.is_empty() {
+        style(&b, class);
+    }
+    b
+}
+
 pub fn btn(text: &str, class: &str) -> Button {
     let b = Button::with_label(text);
     b.set_focus_on_click(false);
@@ -817,6 +830,58 @@ impl App {
 
 }
 
+impl App {
+    /// Loads an image and fills a fixed w x h box with a centre crop
+    /// (object-fit: cover) so thumbnails fill their card without distortion.
+    pub fn attach_thumbnail_cover(&self, target: &gtk::Box, url: &str, w: i32, h: i32) {
+        if url.trim().is_empty() {
+            return;
+        }
+        let url = url.to_string();
+        let preview = self.preview;
+        let target = target.clone();
+        spawn_result(
+            move || -> Option<Vec<u8>> {
+                if preview {
+                    let name = if url.contains("ausgabe") {
+                        "assets/demo/ausgabe.png"
+                    } else if url.contains("mensa") {
+                        "assets/demo/mensa.png"
+                    } else {
+                        return None;
+                    };
+                    return std::fs::read(name)
+                        .ok()
+                        .or_else(|| std::fs::read(format!("/tmp/pica-rust/{name}")).ok());
+                }
+                let mut resp = ureq::get(&url).call().ok()?;
+                resp.body_mut().read_to_vec().ok()
+            },
+            move |bytes| {
+                let Some(bytes) = bytes else { return };
+                let Ok(pixbuf) = finn_ui::media::load_image_bytes(&bytes) else { return };
+                let (pw, ph) = (pixbuf.width().max(1), pixbuf.height().max(1));
+                let scale = (w as f64 / pw as f64).max(h as f64 / ph as f64);
+                let sw = ((pw as f64 * scale).round() as i32).max(w);
+                let sh = ((ph as f64 * scale).round() as i32).max(h);
+                let resized = pixbuf
+                    .scale_simple(sw, sh, finn_ui::gtk::gdk_pixbuf::InterpType::Bilinear)
+                    .unwrap_or(pixbuf);
+                let sx = ((sw - w) / 2).max(0);
+                let sy = ((sh - h) / 2).max(0);
+                let cropped = resized.new_subpixbuf(sx, sy, w, h);
+                let image = gtk::Image::from_pixbuf(Some(&cropped));
+                for child in target.children() {
+                    target.remove(&child);
+                }
+                target.pack_start(&image, false, false, 0);
+                target.show_all();
+            },
+        );
+    }
+
+}
+
 pub fn build_app(
     glass: &GlassWindow,
     preview_state: Option<PreviewState>,
@@ -1020,9 +1085,9 @@ pub fn build_app(
     GlassWindow::attach_drag_handle(&win, &controls_row);
     right_rail.pack_start(&controls_row, false, false, 0);
 
-    let tabs_row = Box::new(Orientation::Horizontal, 2);
+    let tabs_row = Box::new(Orientation::Horizontal, 4);
     tabs_row.set_margin_start(12);
-    tabs_row.set_margin_end(8);
+    tabs_row.set_margin_end(12);
     style(&tabs_row, "pica-tabs");
     let mut tab_buttons_vec = Vec::new();
     let mut tab_labels_vec = Vec::new();
@@ -1051,7 +1116,7 @@ pub fn build_app(
     let tab_badges: Rc<Vec<Label>> = Rc::new(tab_badges_vec);
     right_rail.pack_start(&tabs_row, false, false, 0);
 
-    let tab_box = Box::new(Orientation::Vertical, 5);
+    let tab_box = Box::new(Orientation::Vertical, 7);
     style(&tab_box, "pica-tabpane");
     let tab_scroll = scrolled_v(&tab_box);
     tab_scroll.set_vexpand(true);
@@ -1384,11 +1449,19 @@ pub fn build_app(
                     list_ref.pack_start(&b, false, false, 0);
                 }
             };
-            let custom: Vec<(String, String)> = statuses
-                .iter()
-                .filter(|s| !base.iter().any(|(slug, _)| slug == &s.slug))
-                .map(|s| (s.slug.clone(), s.name.clone()))
-                .collect();
+            let mut seen_names: Vec<String> = base.iter().map(|(_, n)| n.to_lowercase()).collect();
+            let mut custom: Vec<(String, String)> = Vec::new();
+            for st in statuses.iter() {
+                if base.iter().any(|(slug, _)| slug == &st.slug) {
+                    continue;
+                }
+                let lower = st.name.to_lowercase();
+                if seen_names.contains(&lower) {
+                    continue;
+                }
+                seen_names.push(lower);
+                custom.push((st.slug.clone(), st.name.clone()));
+            }
             add_section(&tr("Redaktion", "Workflow"), &base);
             add_section(&tr("Weitere Status", "More statuses"), &custom);
         });
