@@ -383,6 +383,7 @@ impl App {
             flabel.set_vexpand(true);
             frame.pack_start(&flabel, true, true, 0);
             imagebox.pack_start(&frame, false, false, 0);
+            self.attach_thumbnail(&frame, &fields.url, 150);
             if !fields.caption.is_empty() {
                 let cap = lbl(&fields.caption, "pica-acard-meta");
                 cap.set_line_wrap(true);

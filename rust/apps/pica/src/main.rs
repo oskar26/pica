@@ -6,6 +6,7 @@ mod diff;
 mod export;
 mod i18n;
 mod preview;
+mod selftest;
 mod store;
 mod sync;
 mod theme;
@@ -20,6 +21,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 struct Args {
     version: bool,
+    selftest: Option<(String, String, String)>,
     preview: Option<String>,
     screenshot: Option<String>,
     screenshot_delay_ms: u64,
@@ -29,6 +31,7 @@ struct Args {
 fn parse_args() -> Args {
     let mut args = Args {
         version: false,
+        selftest: None,
         preview: None,
         screenshot: None,
         screenshot_delay_ms: 1200,
@@ -49,6 +52,13 @@ fn parse_args() -> Args {
         };
         match key.as_str() {
             "--version" | "-V" => args.version = true,
+            "--selftest-live" => {
+                let mut base = None;
+                take_value(&mut base);
+                let user = iter.next().unwrap_or_default();
+                let pwfile = iter.next().unwrap_or_default();
+                args.selftest = Some((base.unwrap_or_default(), user, pwfile));
+            }
             "--preview" => {
                 let mut value = None;
                 take_value(&mut value);
@@ -103,6 +113,10 @@ fn main() {
     if args.version {
         println!("finn-pica {VERSION}");
         return;
+    }
+    if let Some((base, user, pwfile)) = args.selftest {
+        let password = std::fs::read_to_string(&pwfile).unwrap_or_default().trim().to_string();
+        std::process::exit(selftest::run_live(&base, &user, &password));
     }
     if let Some(lang) = &args.lang {
         i18n::set_lang(i18n::from_lang_name(lang));

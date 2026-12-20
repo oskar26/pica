@@ -717,6 +717,53 @@ impl App {
     }
 }
 
+impl App {
+    /// Loads an image (bundled demo asset in preview, HTTP fetch otherwise)
+    /// and replaces the placeholder children of `target` with the picture.
+    pub fn attach_thumbnail(&self, target: &gtk::Box, url: &str, height: i32) {
+        if url.trim().is_empty() {
+            return;
+        }
+        let url = url.to_string();
+        let preview = self.preview;
+        let target = target.clone();
+        spawn_result(
+            move || -> Option<Vec<u8>> {
+                if preview {
+                    let name = if url.contains("ausgabe") {
+                        "assets/demo/ausgabe.png"
+                    } else if url.contains("mensa") {
+                        "assets/demo/mensa.png"
+                    } else {
+                        return None;
+                    };
+                    return std::fs::read(name).ok().or_else(|| std::fs::read(
+                        format!("/tmp/pica-rust/{name}"),
+                    ).ok());
+                }
+                let mut resp = ureq::get(&url).call().ok()?;
+                resp.body_mut().read_to_vec().ok()
+            },
+            move |bytes| {
+                let Some(bytes) = bytes else { return };
+                let Ok(pixbuf) = finn_ui::media::load_image_bytes(&bytes) else { return };
+                let width = 680;
+                let scaled = pixbuf
+                    .scale_simple(width, height * 2, finn_ui::gtk::gdk_pixbuf::InterpType::Bilinear)
+                    .unwrap_or(pixbuf);
+                let cropped = finn_ui::media::clip_rounded_pixbuf(&scaled, 10.0).unwrap_or(scaled);
+                let image = gtk::Image::from_pixbuf(Some(&cropped));
+                image.set_size_request(-1, height);
+                for child in target.children() {
+                    target.remove(&child);
+                }
+                target.pack_start(&image, false, false, 0);
+                target.show_all();
+            },
+        );
+    }
+}
+
 pub fn build_app(
     glass: &GlassWindow,
     preview_state: Option<PreviewState>,

@@ -7,7 +7,7 @@ use crate::diff;
 use crate::i18n::{english, tr};
 use crate::wp::{MediaItem, Term, WpClient};
 use finn_ui::gtk::{
-    self, prelude::*, Align, Box, CheckButton, Entry, ListBoxRow, Orientation, TextView,
+    self, glib, prelude::*, Align, Box, CheckButton, Entry, ListBoxRow, Orientation, TextView,
 };
 use finn_ui::style;
 use std::cell::RefCell;
@@ -252,26 +252,31 @@ impl App {
         let img = self.section(&tr("Beitragsbild", "Featured image"));
         let frame = Box::new(Orientation::Vertical, 0);
         style(&frame, "pica-imageframe");
-        let media_title = self
+        let media = self
             .cat
             .borrow()
             .media
             .iter()
             .find(|m| m.id == article.featured_media_id)
-            .map(|m| m.title.clone());
-        let flabel = lbl(
-            &match (article.featured_media_id > 0, media_title) {
-                (true, Some(title)) => title,
-                (true, None) => format!("Beitragsbild #{}", article.featured_media_id),
-                (false, _) => tr("Kein Bild gewählt", "No image chosen").to_string(),
-            },
-            "",
-        );
+            .cloned();
+        let flabel_text = match (article.featured_media_id > 0, media.as_ref()) {
+            (true, Some(m)) => m.title.clone(),
+            (true, None) => format!("Beitragsbild #{}", article.featured_media_id),
+            (false, _) => tr("Kein Bild gewählt", "No image chosen").to_string(),
+        };
+        let flabel = lbl(&flabel_text, "");
         flabel.set_halign(Align::Center);
         flabel.set_valign(Align::Center);
-        flabel.set_vexpand(true);
         frame.pack_start(&flabel, true, true, 0);
         img.pack_start(&frame, false, false, 0);
+        if let Some(m) = media.as_ref() {
+            let frame_ref = frame.clone();
+            let url = m.url.clone();
+            let app_thumb = self.clone();
+            glib::idle_add_local_once(move || {
+                app_thumb.attach_thumbnail(&frame_ref, &url, 96);
+            });
+        }
         let credit = canonical_credit_line(&article.featured_image_credit);
         if !credit.is_empty() {
             img.pack_start(&lbl(&credit, "pica-acard-meta"), false, false, 0);
@@ -291,10 +296,7 @@ impl App {
         if !credit.is_empty() && article.featured_media_id > 0 {
             img.pack_start(
                 &lbl(
-                    &tr(
-                        "Bildnachweis in der Mediathek gespeichert.",
-                        "Image credit saved in the media library.",
-                    ),
+                    &tr("Bildnachweis gespeichert", "Credit saved"),
                     "pica-ok-text",
                 ),
                 false,
