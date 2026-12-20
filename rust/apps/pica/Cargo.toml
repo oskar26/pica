@@ -1,0 +1,19 @@
+[package]
+name = "finn-pica"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pica — native FinnOS writing app for WordPress"
+
+[[bin]]
+name = "finn-pica"
+path = "src/main.rs"
+
+[dependencies]
+gtk = "0.18"
+finn-ui = { git = "https://github.com/Finn-Technologies/FinnOS-SDK", rev = "2a9e4ff87b98748e522dbe8480180e9daff70399" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", features = ["json"] }
+base64 = "0.22"
+url = "2"

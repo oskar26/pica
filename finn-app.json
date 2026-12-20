@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "pica",
+  "name": "Pica",
+  "version": "0.1.0",
+  "summary": "WordPress writing app for editorial teams on FinnOS: articles, sources and review.",
+  "executable": "finn-pica",
+  "icon": "pica.svg",
+  "category": "Productivity",
+  "sdk_min_version": "0.2.0",
+  "arch": [
+    "x86_64"
+  ],
+  "form_factors": [
+    "desktop"
+  ],
+  "permissions": [
+    "network:internet",
+    "filesystem:home-write"
+  ],
+  "license": "MIT",
+  "author": "VOX ICARI",
+  "homepage": "https://github.com/oskar26/pica",
+  "assets": [
+    "LICENSE"
+  ]
+}

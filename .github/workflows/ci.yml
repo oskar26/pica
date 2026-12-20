@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install GTK 3 and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev pkg-config xvfb zstd openssl
+
+      - name: Unit tests
+        run: cargo test --locked
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      - name: Preview screenshots
+        run: scripts/screenshots.sh
+
+      - name: Unsigned package check
+        run: scripts/package.sh --unsigned
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pica-preview
+          path: |
+            docs/screenshots/*.png
+            dist/*.finnapp
+            dist/*.sha256

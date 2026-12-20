@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install GTK 3 and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev pkg-config zstd openssl python3
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Write signing key
+        env:
+          SIGNING_KEY: ${{ secrets.FINNAPP_SIGNING_KEY }}
+        run: |
+          test -n "$SIGNING_KEY" || { echo "FINNAPP_SIGNING_KEY secret missing" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/keys/vox-icari.key.pem"
+          chmod 600 "$RUNNER_TEMP/keys/vox-icari.key.pem"
+
+      - name: Package signed .finnapp
+        run: |
+          scripts/package.sh \
+            --key "$RUNNER_TEMP/keys/vox-icari.key.pem" \
+            --pubkey keys/vox-icari.pub.pem
+
+      - name: Verify signature with the shipped key
+        run: |
+          python3 tools/finn-sdk verify dist/pica-*.finnapp --pubkey keys/vox-icari.pub.pem
+
+      - name: Plain binary tarball and checksums
+        run: |
+          version=$(python3 -c 'import json;print(json.load(open("finn-app.json"))["version"])')
+          stage="$RUNNER_TEMP/pica-$version-x86_64"
+          mkdir -p "$stage/bin" "$stage/share/icons" "$stage/share/doc/pica"
+          cp target/release/finn-pica "$stage/bin/"
+          cp assets/icons/pica.svg "$stage/share/icons/"
+          cp README.md LICENSE CREDITS.md "$stage/share/doc/pica/"
+          tar -czf "dist/pica-$version-x86_64-linux.tar.gz" -C "$stage" .
+          cp scripts/install.sh "dist/install-pica.sh"
+          cp keys/vox-icari.pub.pem "dist/vox-icari.pub.pem"
+          (cd dist && sha256sum pica-*.finnapp pica-*.finnapp.sha256 pica-*-linux.tar.gz install-pica.sh vox-icari.pub.pem > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/pica-*.finnapp
+            dist/pica-*.finnapp.sha256
+            dist/pica-*-linux.tar.gz
+            dist/install-pica.sh
+            dist/vox-icari.pub.pem
+            dist/SHA256SUMS
