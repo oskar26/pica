@@ -48,6 +48,9 @@ pub fn build_login_page(
     let logo = lbl("P", "pica-logo");
     logo.set_size_request(40, 40);
     logo.set_halign(Align::Center);
+    logo.set_valign(Align::Center);
+    logo.set_xalign(0.5);
+    logo.set_justify(gtk::Justification::Center);
     card.pack_start(&logo, false, false, 0);
     let title = lbl(&tr("Bei deiner Redaktion anmelden", "Sign in to your newsroom"), "pica-login-title");
     title.set_halign(Align::Center);
@@ -127,7 +130,7 @@ impl App {
     pub fn open_modal(&self, title: &str, width: i32) -> Box {
         self.close_modal();
         let scrim = gtk::EventBox::new();
-        scrim.set_visible_window(false);
+        scrim.set_visible_window(true);
         style(&scrim, "pica-modal-scrim");
         scrim.set_hexpand(true);
         scrim.set_vexpand(true);
@@ -137,7 +140,14 @@ impl App {
         let card = Box::new(Orientation::Vertical, 10);
         card.set_size_request(width, -1);
         style(&card, "pica-modal");
-        card.pack_start(&lbl(title, "pica-modal-title"), false, false, 0);
+        let title_row = Box::new(Orientation::Horizontal, 8);
+        title_row.pack_start(&lbl(title, "pica-modal-title"), true, true, 0);
+        let close_x = btn("✕", "pica-modal-close");
+        close_x.set_tooltip_text(Some(&tr("Schließen", "Close")));
+        let app_close = self.clone();
+        close_x.connect_clicked(move |_| app_close.close_modal());
+        title_row.pack_end(&close_x, false, false, 0);
+        card.pack_start(&title_row, false, false, 0);
         outer.pack_start(&card, false, false, 0);
         scrim.add(&outer);
         scrim.show_all();
@@ -156,8 +166,9 @@ impl App {
         card.pack_start(&search, false, false, 0);
         let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
-        scroll.set_max_content_height(420);
+        scroll.set_max_content_height(300);
         scroll.set_propagate_natural_height(true);
+        scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
         let list = Box::new(Orientation::Vertical, 6);
         let mut buttons: Vec<(String, Button)> = Vec::new();
         use blocks::NewBlockKind as K;
@@ -175,8 +186,7 @@ impl App {
             list.pack_start(&lbl(section, "pica-field-label"), false, false, 0);
             for kind in kinds {
                 let label = kind.label(english());
-                let b = btn(label, "pica-pill");
-                b.set_halign(Align::Fill);
+                let b = list_item(label);
                 let app = self.clone();
                 let kind = *kind;
                 b.connect_clicked(move |_| {
@@ -196,7 +206,7 @@ impl App {
                 b.set_visible(needle.is_empty() || label.contains(&needle));
             }
         });
-        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-pill");
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         card.pack_start(&cancel, false, false, 0);
@@ -257,10 +267,15 @@ impl App {
         }
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
-        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-pill");
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
-        let save = btn(&tr("Bild speichern", "Save image"), "pica-primary");
+        let save_label = if block_index.is_some() {
+            tr("Übernehmen", "Apply")
+        } else {
+            tr("Speichern", "Save")
+        };
+        let save = btn(&save_label, "pica-primary");
         let app = self.clone();
         let entries_clone: Vec<Entry> = entries.iter().cloned().collect();
         let original_url = fields.url.clone();
@@ -346,20 +361,40 @@ impl App {
         let media_list: Rc<Vec<MediaItem>> = Rc::new(media);
         let tiles: Rc<std::cell::RefCell<Vec<(String, Button)>>> =
             Rc::new(std::cell::RefCell::new(Vec::new()));
-        for item in media_list.iter() {
-            let tile = btn(&format!("{}  ·  {}", item.title, item.alt), "pica-media-tile");
-            tile.set_halign(Align::Fill);
-            let app = self.clone();
+        let sel_label = lbl(&tr("Kein Bild ausgewählt", "No image selected"), "pica-acard-meta");
+        for (mi, item) in media_list.iter().enumerate() {
+            let tile = gtk::Button::new();
+            tile.set_focus_on_click(false);
+            style(&tile, "pica-media-tile");
+            let inner = Box::new(Orientation::Horizontal, 8);
+            let col = Box::new(Orientation::Vertical, 2);
+            col.set_hexpand(true);
+            col.pack_start(&lbl(&item.title, "pica-media-title"), false, false, 0);
+            if !item.alt.is_empty() {
+                col.pack_start(&lbl(&item.alt, "pica-media-alt"), false, false, 0);
+            }
+            inner.pack_start(&col, true, true, 0);
             let id = item.id;
+            let title = item.title.clone();
             let selected = selected.clone();
             let tiles_ref = tiles.clone();
+            let sel_label_ref = sel_label.clone();
+            if mi == 0 {
+                selected.set(id);
+                tile.style_context().add_class("selected");
+                inner.pack_end(&lbl(&tr("✓ Ausgewählt", "✓ Selected"), "pica-selected-note"), false, false, 0);
+                sel_label_ref.set_text(&format!("{}: {}", tr("Ausgewählt", "Selected"), title));
+            }
+            tile.add(&inner);
+            let col_holder = inner.clone();
             tile.connect_clicked(move |b| {
                 selected.set(id);
                 for (_, other) in tiles_ref.borrow().iter() {
-                    other.style_context().remove_class("pica-primary");
+                    other.style_context().remove_class("selected");
                 }
-                b.style_context().add_class("pica-primary");
-                let _ = &app;
+                b.style_context().add_class("selected");
+                sel_label_ref.set_text(&format!("{}: {}", tr("Ausgewählt", "Selected"), title));
+                let _ = &col_holder;
             });
             list.pack_start(&tile, false, false, 0);
             tiles.borrow_mut().push((item.title.to_lowercase(), tile));
@@ -369,6 +404,7 @@ impl App {
         }
         scroll.add(&list);
         card.pack_start(&scroll, true, true, 0);
+        card.pack_start(&sel_label, false, false, 0);
         let tiles_filter = tiles.clone();
         search.connect_changed(move |entry| {
             let needle = entry.text().to_lowercase();
@@ -379,11 +415,11 @@ impl App {
 
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
-        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-pill");
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         let accept_label = if block_index.is_some() {
-            tr("Bild speichern", "Save image")
+            tr("Bild übernehmen", "Use image")
         } else {
             tr("Als Beitragsbild auswählen", "Use as featured image")
         };
@@ -486,7 +522,7 @@ impl App {
         }
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
-        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-pill");
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         let save = btn(&tr("Speichern", "Save"), "pica-primary");
@@ -532,7 +568,7 @@ impl App {
         card.pack_start(&entry, false, false, 0);
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
-        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-pill");
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         let apply = btn(&tr("Anwenden", "Apply"), "pica-primary");
@@ -579,7 +615,7 @@ impl App {
         card.pack_start(&view, false, false, 0);
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
-        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-pill");
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         let send = btn(&tr("Senden", "Send"), "pica-primary");
@@ -615,57 +651,89 @@ impl App {
         );
         text.set_line_wrap(true);
         card.pack_start(&text, false, false, 0);
-        let cols = Box::new(Orientation::Horizontal, 14);
-        for (heading, content, title) in [
-            (
-                tr("Deine lokale Version", "Your local version"),
-                record.article.content.clone(),
-                format!("{}", record.article.title),
-            ),
+        let remote_content = if self.preview {
+            preview::build("conflict")
+                .revision
+                .map(|r| r.content)
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let cols = Box::new(Orientation::Horizontal, 12);
+        for (heading, content, selected) in [
+            (tr("Deine lokale Version", "Your local version"), record.article.content.clone(), true),
             (
                 tr("Der neue Stand der Online-Fassung", "The new online version"),
-                if self.preview {
-                    let state = preview::build("conflict");
-                    state
-                        .revision
-                        .map(|r| r.content)
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                },
-                record.article.title.clone(),
+                remote_content.clone(),
+                false,
             ),
         ] {
             let col = Box::new(Orientation::Vertical, 4);
             col.set_hexpand(true);
-            col.pack_start(&lbl(&format!("<b>{heading}</b>"), "pica-acard-meta"), false, false, 0);
-            col.pack_start(&lbl(&title, "pica-acard-title"), false, false, 0);
-            let plain = blocks::plain_text(&content);
-            let body = lbl(&plain.chars().take(500).collect::<String>(), "pica-acard-meta");
+            style(&col, "pica-export-row");
+            if selected {
+                style(&col, "pica-media-tile");
+                col.style_context().add_class("selected");
+            }
+            col.pack_start(&lbl(&heading, "pica-field-label"), false, false, 0);
+            col.pack_start(&lbl(&record.article.title, "pica-acard-title"), false, false, 0);
+            let plain = blocks::plain_text(&content)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let body = lbl(&plain.chars().take(420).collect::<String>(), "pica-acard-meta");
             body.set_line_wrap(true);
             col.pack_start(&body, false, false, 0);
             cols.pack_start(&col, true, true, 0);
         }
         card.pack_start(&cols, false, false, 0);
         let local = blocks::plain_text(&record.article.content);
-        let remote = if self.preview {
-            preview::build("conflict")
-                .revision
-                .map(|r| blocks::plain_text(&r.content))
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-        let diff_text = diff::render_plain(&diff::diff_words(&remote, &local));
-        let diff_lbl = lbl(&diff_text.chars().take(700).collect::<String>(), "pica-acard-meta");
+        let remote = blocks::plain_text(&remote_content);
+        let mut markup = String::new();
+        for op in diff::diff_words(&remote, &local) {
+            match op {
+                diff::DiffOp::Equal(t) => {
+                    markup.push_str(&blocks::escape_html(t.trim_end()));
+                    markup.push(' ');
+                }
+                diff::DiffOp::Delete(t) => {
+                    markup.push_str(&format!(
+                        "<span foreground=\"#DC2626\" strikethrough=\"true\">{}</span> ",
+                        blocks::escape_html(t.trim_end())
+                    ));
+                }
+                diff::DiffOp::Insert(t) => {
+                    markup.push_str(&format!(
+                        "<span foreground=\"#15803D\">{}</span> ",
+                        blocks::escape_html(t.trim_end())
+                    ));
+                }
+            }
+        }
+        card.pack_start(
+            &lbl(
+                &tr(
+                    "Änderungen: rot = nur lokal, grün = nur online",
+                    "Changes: red = local only, green = online only",
+                ),
+                "pica-field-label",
+            ),
+            false,
+            false,
+            0,
+        );
+        let diff_lbl = lbl("", "pica-acard-meta");
+        diff_lbl.set_markup(&markup.chars().take(1800).collect::<String>());
         diff_lbl.set_line_wrap(true);
         card.pack_start(&diff_lbl, false, false, 0);
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
-        let later = btn(&tr("Später", "Later"), "pica-pill");
+        let later = btn(&tr("Später", "Later"), "pica-ghost");
         let app = self.clone();
         later.connect_clicked(move |_| app.close_modal());
-        let keep = btn(&tr("Meine als Kopie speichern", "Save mine as a copy"), "pica-pill");
+        let keep = btn(&tr("Meine als Kopie speichern", "Save mine as a copy"), "pica-ghost");
         let app = self.clone();
         keep.connect_clicked(move |_| {
             app.close_modal();
@@ -742,43 +810,79 @@ impl App {
     }
 
     pub fn open_export_dialog(&self) {
-        let card = self.open_modal(&tr("Exportieren", "Export"), 480);
+        let card = self.open_modal(&tr("Exportieren", "Export"), 500);
         let intro = lbl(
-            &tr("Du kannst die Datei herunterladen:", "You can download the file:"),
+            &tr(
+                "Wähle ein Format. Die Datei wird auf diesem Rechner gespeichert.",
+                "Choose a format. The file is saved on this computer.",
+            ),
             "pica-acard-meta",
         );
         intro.set_line_wrap(true);
         card.pack_start(&intro, false, false, 0);
-        for format in [ExportFormat::Docx, ExportFormat::Odt, ExportFormat::Pdf] {
-            let row = Box::new(Orientation::Horizontal, 8);
-            row.set_margin_top(2);
-            let label = lbl(format.label(english()), "pica-acard-title");
-            let download = btn(&tr("Herunterladen", "Download"), "pica-primary");
+        let include_sources = Rc::new(Cell::new(true));
+        let rows: [(ExportFormat, &str); 3] = [
+            (ExportFormat::Docx, "Word-Datei für die Redaktion"),
+            (ExportFormat::Odt, "OpenDocument für LibreOffice"),
+            (ExportFormat::Pdf, "PDF zum Lesen und Drucken"),
+        ];
+        for (format, desc) in rows {
+            let row = Box::new(Orientation::Horizontal, 10);
+            style(&row, "pica-export-row");
+            let col = Box::new(Orientation::Vertical, 2);
+            col.set_hexpand(true);
+            col.pack_start(
+                &lbl(format.label(english()), "pica-acard-title"),
+                false,
+                false,
+                0,
+            );
+            col.pack_start(&lbl(desc, "pica-acard-meta"), false, false, 0);
+            let download = btn(&tr("Herunterladen", "Download"), "pica-ghost");
             let app = self.clone();
-            download.connect_clicked(move |_| app.export_to_file(format));
-            row.pack_start(&label, true, true, 0);
+            let include_sources = include_sources.clone();
+            download.connect_clicked(move |_| {
+                app.export_to_file(format, include_sources.get());
+            });
+            row.pack_start(&col, true, true, 0);
             row.pack_end(&download, false, false, 0);
             card.pack_start(&row, false, false, 0);
         }
-        let html_row = Box::new(Orientation::Horizontal, 8);
-        html_row.pack_start(&lbl(&tr("HTML-Seite", "HTML page"), "pica-acard-title"), true, true, 0);
-        let html_btn = btn(&tr("Herunterladen", "Download"), "pica-pill");
+        let html_row = Box::new(Orientation::Horizontal, 10);
+        style(&html_row, "pica-export-row");
+        let col = Box::new(Orientation::Vertical, 2);
+        col.set_hexpand(true);
+        col.pack_start(&lbl(&tr("HTML-Seite", "HTML page"), "pica-acard-title"), false, false, 0);
+        col.pack_start(&lbl(&tr("Für Vorschau im Browser", "For browser preview"), "pica-acard-meta"), false, false, 0);
+        let html_btn = btn(&tr("Herunterladen", "Download"), "pica-ghost");
         let app = self.clone();
         html_btn.connect_clicked(move |_| app.export_html());
+        html_row.pack_start(&col, true, true, 0);
         html_row.pack_end(&html_btn, false, false, 0);
         card.pack_start(&html_row, false, false, 0);
-        let close = btn(&tr("Schließen", "Close"), "pica-pill");
-        let app = self.clone();
-        close.connect_clicked(move |_| app.close_modal());
+        let sources_toggle = gtk::CheckButton::with_label(&tr(
+            "Quellenliste mit exportieren",
+            "Include source list",
+        ));
+        sources_toggle.set_active(true);
+        let holder = include_sources.clone();
+        sources_toggle.connect_toggled(move |c| holder.set(c.is_active()));
+        card.pack_start(&sources_toggle, false, false, 0);
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
+        let close = btn(&tr("Schließen", "Close"), "pica-ghost");
+        let app = self.clone();
+        close.connect_clicked(move |_| app.close_modal());
         row.pack_start(&close, false, false, 0);
         card.pack_start(&row, false, false, 0);
         card.show_all();
     }
 
-    pub fn export_to_file(&self, format: ExportFormat) {
-        let Some(article) = self.current_article() else { return };
+    pub fn export_to_file(&self, format: ExportFormat, include_sources: bool) {
+        let Some(mut article) = self.current_article() else { return };
+        if !include_sources {
+            article.sources.clear();
+        }
         if self.preview {
             self.set_status(&tr("Vorschau: Export nicht aktiv", "Preview: export disabled"));
             self.close_modal();
@@ -909,8 +1013,7 @@ impl App {
             );
         }
         for (id, name) in items {
-            let b = btn(&name, "pica-pill");
-            b.set_halign(Align::Fill);
+            let b = list_item(&name);
             let app = self.clone();
             let on_pick = on_pick.clone();
             b.connect_clicked(move |_| {
@@ -959,12 +1062,12 @@ impl App {
         *self.drafts.borrow_mut() = records;
         *self.group.borrow_mut() = active.article.status.clone();
         if !state.signed_in {
-            self.wants_login.set(true);
+            *self.page.borrow_mut() = "login".into();
             self.stack.set_visible_child_name("login");
             self.login_site.set_text(&state.site.site_url);
             self.login_user.set_text(&state.user.username);
             self.login_pass.set_text("xxxx xxxx xxxx xxxx");
-            self.login_status.set_text(&tr("Vorschau der Anmeldung", "Login preview"));
+            self.login_status.set_text("");
             return;
         }
         self.login_btn.set_sensitive(false);
@@ -972,6 +1075,7 @@ impl App {
         match state.screen.as_str() {
             "offline" => {
                 self.load_record(active.clone());
+                *self.page.borrow_mut() = "offline".into();
                 self.open_offline_overview();
             }
             "readonly" => {
@@ -1055,4 +1159,15 @@ impl App {
         }
         self.refresh_all();
     }
+}
+
+
+fn list_item(text: &str) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.set_focus_on_click(false);
+    let l = Label::new(Some(text));
+    l.set_xalign(0.0);
+    b.add(&l);
+    style(&b, "pica-listitem");
+    b
 }

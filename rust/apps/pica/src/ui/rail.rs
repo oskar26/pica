@@ -90,7 +90,12 @@ impl App {
         for child in self.article_list.children() {
             self.article_list.remove(&child);
         }
-        let needle = self.search.text().to_lowercase();
+        let raw_query = self.search.text().to_string();
+        let needle = if raw_query == tr("Artikel suchen", "Search articles") {
+            String::new()
+        } else {
+            raw_query.to_lowercase()
+        };
         let articles: Vec<crate::article::Article> = all
             .iter()
             .filter(|a| self.preview || a.status == selected_group)
@@ -247,7 +252,21 @@ impl App {
         let img = self.section(&tr("Beitragsbild", "Featured image"));
         let frame = Box::new(Orientation::Vertical, 0);
         style(&frame, "pica-imageframe");
-        let flabel = lbl(if article.featured_media_id > 0 { "Vorschau" } else { "Kein Bild" }, "");
+        let media_title = self
+            .cat
+            .borrow()
+            .media
+            .iter()
+            .find(|m| m.id == article.featured_media_id)
+            .map(|m| m.title.clone());
+        let flabel = lbl(
+            &match (article.featured_media_id > 0, media_title) {
+                (true, Some(title)) => title,
+                (true, None) => format!("Beitragsbild #{}", article.featured_media_id),
+                (false, _) => tr("Kein Bild gewählt", "No image chosen").to_string(),
+            },
+            "",
+        );
         flabel.set_halign(Align::Center);
         flabel.set_valign(Align::Center);
         flabel.set_vexpand(true);
@@ -377,18 +396,6 @@ impl App {
             add.connect_clicked(move |_| app.pick_taxonomy(2));
             series.pack_start(&add, false, false, 0);
         }
-        series.pack_start(
-            &lbl(
-                &tr(
-                    "Teilnummer: nur im Browser bearbeitbar.",
-                    "Part number: editable in the browser only.",
-                ),
-                "pica-acard-meta",
-            ),
-            false,
-            false,
-            0,
-        );
         self.tab_box.pack_start(&series, false, false, 0);
 
         // Schlagwörter
@@ -561,25 +568,22 @@ impl App {
                 check_label(key, english()),
                 if ok { tr("gesetzt", "set") } else { tr("fehlt (Pflicht)", "missing (required)") }
             );
-            self.tab_box.pack_start(
-                &lbl(&text, if ok { "pica-check ok" } else { "pica-check missing" }),
-                false,
-                false,
-                0,
+            let item = lbl(
+                &format!("{} {}", if ok { "✓" } else { "•" }, text),
+                if ok { "pica-check ok" } else { "pica-check missing" },
             );
+            item.set_line_wrap(true);
+            self.tab_box.pack_start(&item, false, false, 0);
         }
         for key in &result.hints {
-            self.tab_box.pack_start(
-                &lbl(
-                    &format!("{}: {}", check_label(key, english()), tr("offen (Hinweis)", "open (hint)")),
-                    "pica-check hint",
-                ),
-                false,
-                false,
-                0,
+            let item = lbl(
+                &format!("• {}: {}", check_label(key, english()), tr("offen (Hinweis)", "open (hint)")),
+                "pica-check hint",
             );
+            item.set_line_wrap(true);
+            self.tab_box.pack_start(&item, false, false, 0);
         }
-        let recheck = btn(&tr("Jetzt prüfen", "Check now"), "pica-pill");
+        let recheck = btn(&tr("Jetzt prüfen", "Check now"), "pica-ghost");
         let app = self.clone();
         recheck.connect_clicked(move |_| app.check_and_submit(false));
         self.tab_box.pack_start(&recheck, false, false, 0);
@@ -628,7 +632,7 @@ impl App {
                 let reply_row = Box::new(Orientation::Horizontal, 6);
                 let entry = text_entry(&tr("Antworten …", "Reply …"), "pica-entry");
                 entry.set_hexpand(true);
-                let send = btn(&tr("Senden", "Send"), "pica-pill");
+                let send = btn(&tr("Senden", "Send"), "pica-ghost");
                 let app = self.clone();
                 let post_id = article.remote_id;
                 let note_id = note.id;
@@ -645,7 +649,7 @@ impl App {
                 reply_row.pack_start(&send, false, false, 0);
                 card.pack_start(&reply_row, false, false, 0);
                 if !note.resolved {
-                    let resolve = btn(&tr("Erledigt", "Resolve"), "pica-link");
+                    let resolve = btn(&tr("Erledigt", "Resolve"), "pica-ghost");
                     let app = self.clone();
                     resolve.connect_clicked(move |_| app.resolve_note_async(note_id));
                     card.pack_start(&resolve, false, false, 0);
@@ -654,7 +658,7 @@ impl App {
             self.tab_box.pack_start(&card, false, false, 0);
         }
         if article.remote_id > 0 {
-            let new_note = btn(&format!("+ {}", tr("Neue Notiz", "New note")), "pica-link");
+            let new_note = btn(&format!("+ {}", tr("Neue Notiz", "New note")), "pica-ghost");
             let app = self.clone();
             let post_id = article.remote_id;
             new_note.connect_clicked(move |_| app.open_note_dialog(post_id));
@@ -690,7 +694,7 @@ impl App {
             );
             card.pack_start(&head, false, false, 0);
             let row = Box::new(Orientation::Horizontal, 6);
-            let compare = btn(&tr("Vergleichen", "Compare"), "pica-link");
+            let compare = btn(&tr("Vergleichen", "Compare"), "pica-ghost");
             let app = self.clone();
             let rev_id = rev.id;
             compare.connect_clicked(move |_| {
@@ -703,7 +707,7 @@ impl App {
             });
             row.pack_start(&compare, false, false, 0);
             if article.is_editable_content() && article.remote_id > 0 {
-                let restore = btn(&tr("Wiederherstellen", "Restore"), "pica-link");
+                let restore = btn(&tr("Wiederherstellen", "Restore"), "pica-ghost");
                 let app = self.clone();
                 let rev_clone = rev.clone();
                 restore.connect_clicked(move |_| app.restore_revision(&rev_clone));

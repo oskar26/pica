@@ -182,8 +182,15 @@ pub fn build(screen: &str) -> PreviewState {
         StatusOption { slug: "publish".into(), name: "Veröffentlicht".into() },
     ];
     if screen_name == "statuses15" {
-        for i in 1..=15 {
-            statuses.push(StatusOption { slug: format!("status{i}"), name: format!("Status {i}") });
+        for (i, name) in [
+            "Archiviert", "Geplant", "Korrektur", "Freigegeben", "Gesperrt", "Layout",
+            "Lektorat", "Fototermin", "Druck", "Online", "Sonderseite", "Kurz",
+            "Interview", "Rezension", "Wochenrückblick",
+        ]
+        .iter()
+        .enumerate()
+        {
+            statuses.push(StatusOption { slug: format!("status{}", i + 1), name: name.to_string() });
         }
     }
     match screen_name.as_str() {

@@ -279,6 +279,37 @@ impl App {
         toolbar.set_halign(Align::Start);
 
         let is_editable_block = editable(block) && doc_editable;
+        if block.name == "core/list" && blocks::has_real_inner_blocks(block) {
+            card.pack_start(&lbl(&tr("Liste (geschachtelt)", "List (nested)"), "pica-field-label"), false, false, 0);
+            fn walk(blocks: &[blocks::Block], depth: usize, out: &mut Vec<String>) {
+                for b in blocks {
+                    if b.is_free() {
+                        let t = blocks::plain_text(&b.inner_html);
+                        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                        if !t.is_empty() && !t.starts_with('<') {
+                            out.push(format!("{}• {}", "    ".repeat(depth), t));
+                        }
+                        continue;
+                    }
+                    if b.name == "core/list-item" || b.name == "core/paragraph" {
+                        let t = blocks::plain_text(&b.inner_html);
+                        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                        if !t.is_empty() {
+                            out.push(format!("{}• {}", "    ".repeat(depth), t));
+                        }
+                    }
+                    if !b.inner_blocks.is_empty() {
+                        walk(&b.inner_blocks, depth + 1, out);
+                    }
+                }
+            }
+            let mut lines = Vec::new();
+            walk(&block.inner_blocks, 0, &mut lines);
+            for line in lines {
+                card.pack_start(&lbl(&line, "pica-block-text"), false, false, 0);
+            }
+            return (card, None, toolbar);
+        }
         if block.is_free() || !editable(block) {
             style(&card, "pica-locked");
             if block.name != "core/footnotes" {
@@ -363,12 +394,21 @@ impl App {
                 &fields.credit_license,
             );
             if credit.is_empty() {
-                imagebox.pack_start(
+                let warn_row = Box::new(Orientation::Horizontal, 8);
+                style(&warn_row, "pica-warning-row");
+                warn_row.pack_start(
                     &lbl(&tr("Bildnachweis fehlt (Pflicht).", "Image credit missing (required)."), "pica-warn-text"),
-                    false,
-                    false,
+                    true,
+                    true,
                     0,
                 );
+                if doc_editable {
+                    let fix = btn(&tr("Nachweis ergänzen", "Add credit"), "pica-link");
+                    let app = self.clone();
+                    fix.connect_clicked(move |_| app.open_image_dialog(Some(index)));
+                    warn_row.pack_end(&fix, false, false, 0);
+                }
+                imagebox.pack_start(&warn_row, false, false, 0);
             } else {
                 imagebox.pack_start(&lbl(&credit, "pica-ok-text"), false, false, 0);
             }
@@ -525,17 +565,18 @@ impl App {
         if doc_editable {
             if let Some(view) = view {
                 let buffer = view.buffer().expect("buffer");
-                let formats: [(&str, InlineKind); 7] = [
-                    ("B", InlineKind::Bold),
-                    ("I", InlineKind::Italic),
-                    ("S", InlineKind::Strike),
-                    ("Link", InlineKind::Link { url: String::new() }),
-                    ("Markieren", InlineKind::Mark),
-                    ("Code", InlineKind::Code),
-                    ("Fußnote", InlineKind::Sup),
+                let formats: [(&str, InlineKind, &str); 7] = [
+                    ("B", InlineKind::Bold, "Fett"),
+                    ("I", InlineKind::Italic, "Kursiv"),
+                    ("S", InlineKind::Strike, "Durchgestrichen"),
+                    ("Link", InlineKind::Link { url: String::new() }, "Link einfügen"),
+                    ("Markieren", InlineKind::Mark, "Text markieren"),
+                    ("Code", InlineKind::Code, "Code"),
+                    ("Fußnote", InlineKind::Sup, "Fußnote als Hochzahl"),
                 ];
-                for (label, kind) in formats {
+                for (label, kind, tip) in formats {
                     let b = btn(label, "pica-toolbar-btn");
+                    b.set_tooltip_text(Some(tip));
                     if matches!(kind, InlineKind::Link { .. }) {
                         let app = self.clone();
                         b.connect_clicked(move |_| app.open_link_dialog(index));
@@ -560,12 +601,15 @@ impl App {
                 }
             }
             let up = btn("↑", "pica-toolbar-btn");
+            up.set_tooltip_text(Some("Block nach oben"));
             let app = self.clone();
             up.connect_clicked(move |_| app.move_block(index, true));
             let down = btn("↓", "pica-toolbar-btn");
+            down.set_tooltip_text(Some("Block nach unten"));
             let app = self.clone();
             down.connect_clicked(move |_| app.move_block(index, false));
             let del = btn("×", "pica-toolbar-btn");
+            del.set_tooltip_text(Some("Block löschen"));
             let app = self.clone();
             del.connect_clicked(move |_| app.delete_block(index));
             toolbar.pack_start(&up, false, false, 0);

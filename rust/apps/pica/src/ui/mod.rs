@@ -68,7 +68,7 @@ pub struct App {
     pub cards: Rc<RefCell<Vec<gtk::Box>>>,
     pub toolbars: Rc<RefCell<Vec<gtk::Box>>>,
     pub compare_rev: Rc<Cell<i64>>,
-    pub wants_login: Rc<Cell<bool>>,
+    pub page: Rc<RefCell<String>>,
     // layout
     pub stack: Stack,
     pub app_root: Box,
@@ -645,9 +645,11 @@ impl App {
             }
             tb.set_visible(i == active);
         }
-        if self.wants_login.get() {
-            self.stack.set_visible_child_name("login");
-        }
+        let page = self.page.borrow().clone();
+        self.stack.set_visible_child_name(&page);
+        let focus = self.focus_mode.get();
+        self.left_rail.set_visible(!focus);
+        self.right_rail.set_visible(!focus);
         self.refresh_header();
         self.refresh_tab();
         if self.modal_open.get() {
@@ -724,10 +726,12 @@ pub fn build_app(
     left_rail.pack_start(&new_btn, false, false, 0);
 
     let search = Entry::new();
-    search.set_placeholder_text(Some(&tr("Artikel suchen", "Search articles")));
+    let search_hint = tr("Artikel suchen", "Search articles");
+    search.set_text(&search_hint);
     search.set_margin_start(12);
     search.set_margin_end(12);
     style(&search, "pica-search");
+    style(&search, "placeholder");
     left_rail.pack_start(&search, false, false, 0);
 
     let status_title = lbl(&tr("Status", "Status"), "pica-section-label");
@@ -799,6 +803,7 @@ pub fn build_app(
         l.set_ellipsize(gtk::pango::EllipsizeMode::End);
         l.set_max_width_chars(46);
     }
+    save_state.set_markup("");
     save_col.pack_start(&save_state, false, false, 0);
     save_col.pack_start(&save_sub, false, false, 0);
     header.pack_start(&save_dot, false, false, 0);
@@ -808,7 +813,7 @@ pub fn build_app(
     let status_btn = MenuButton::new();
     status_btn.set_label("In Arbeit ▾");
     status_btn.set_focus_on_click(false);
-    style(&status_btn, "pica-pill");
+    style(&status_btn, "pica-drop");
     let focus_btn = btn(&tr("Fokus", "Focus"), "pica-pill");
     let preview_btn = btn(&tr("Vorschau", "Preview"), "pica-pill");
     let export_btn = btn(&tr("Exportieren", "Export"), "pica-pill");
@@ -853,7 +858,9 @@ pub fn build_app(
     content.pack_start(&blocks_box, false, false, 0);
     content.pack_start(&words_lbl, false, false, 0);
     center_outer.pack_start(&content, false, false, 0);
+    style(&center_outer, "pica-editor-pane");
     let center_scroll = scrolled_v(&center_outer);
+    style(&center_scroll, "pica-editor-scroll");
     center_scroll.set_vexpand(true);
     editor_col.pack_start(&center_scroll, true, true, 0);
 
@@ -887,7 +894,7 @@ pub fn build_app(
     let tab_buttons: Rc<Vec<Button>> = Rc::new(tab_buttons.into_iter().map(|(_, b)| b).collect());
     right_rail.pack_start(&tabs_row, false, false, 0);
 
-    let tab_box = Box::new(Orientation::Vertical, 6);
+    let tab_box = Box::new(Orientation::Vertical, 5);
     style(&tab_box, "pica-tabpane");
     let tab_scroll = scrolled_v(&tab_box);
     tab_scroll.set_vexpand(true);
@@ -941,7 +948,7 @@ pub fn build_app(
         cards: Rc::new(RefCell::new(Vec::new())),
         toolbars: Rc::new(RefCell::new(Vec::new())),
         compare_rev: Rc::new(Cell::new(0)),
-        wants_login: Rc::new(Cell::new(false)),
+        page: Rc::new(RefCell::new("main".into())),
         stack: stack.clone(),
         app_root,
         left_rail,
@@ -1007,7 +1014,33 @@ pub fn build_app(
     {
         let app = app.clone();
         let w = app.search.clone();
-        w.connect_changed(move |_| app.refresh_sidebar());
+        let hint = search_hint.clone();
+        w.connect_focus_in_event(move |entry, _| {
+            let ctx = entry.style_context();
+            if ctx.has_class("placeholder") {
+                ctx.remove_class("placeholder");
+                entry.set_text("");
+            }
+            glib::Propagation::Proceed
+        });
+        let hint_out = hint.clone();
+        let w2 = app.search.clone();
+        w2.connect_focus_out_event(move |entry, _| {
+            if entry.text().is_empty() {
+                entry.set_text(&hint_out);
+                style(entry, "placeholder");
+            }
+            glib::Propagation::Proceed
+        });
+        let w3 = app.search.clone();
+        let hint_changed = hint.clone();
+        w3.connect_changed(move |entry| {
+            let text = entry.text().to_string();
+            if text == hint_changed {
+                return;
+            }
+            app.refresh_sidebar();
+        });
     }
     {
         let app = app.clone();
@@ -1179,7 +1212,7 @@ pub fn build_app(
 
 impl App {
     pub fn enter_workspace(&self) {
-        self.wants_login.set(false);
+        *self.page.borrow_mut() = "main".into();
         self.stack.set_visible_child_name("main");
         *self.drafts.borrow_mut() = self.store.list();
         self.refresh_sidebar();

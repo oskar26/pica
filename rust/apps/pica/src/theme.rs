@@ -16,8 +16,8 @@ fn css(pref: &preferences::Preferences) -> String {
     let root_bg = if dark { "rgba(11,13,18,0.86)" } else { "rgba(251,251,253,0.86)" };
     let rail_bg = if dark { "rgba(14,17,23,0.76)" } else { "rgba(242,244,248,0.76)" };
     let ink = if dark { "#F5F7FA" } else { "#0F141A" };
-    let dim = if dark { "#B4BCCB" } else { "#4B5260" };
-    let mute = if dark { "#949DAE" } else { "#646D7A" };
+    let dim = if dark { "#C3CAD8" } else { "#3D4552" };
+    let mute = if dark { "#A7B0BF" } else { "#525C6B" };
     let hair = if dark { "rgba(255,255,255,0.10)" } else { "rgba(0,0,0,0.08)" };
     let hair_soft = if dark { "rgba(255,255,255,0.06)" } else { "rgba(0,0,0,0.05)" };
     let card = if dark { "rgba(255,255,255,0.06)" } else { "rgba(255,255,255,0.78)" };
@@ -32,7 +32,7 @@ fn css(pref: &preferences::Preferences) -> String {
     let success = if dark { "#22C55E" } else { "#15803D" };
     let warning = if dark { "#F59E0B" } else { "#B45309" };
     let danger = if dark { "#E03E42" } else { "#DC2626" };
-    let scrim = if dark { "rgba(0,0,0,0.55)" } else { "rgba(15,20,26,0.38)" };
+    let scrim = if dark { "rgba(0,0,0,0.62)" } else { "rgba(15,20,26,0.46)" };
     let editor_bg = if dark { "#0B0D12" } else { "#FFFFFF" };
     let search_bg = if dark { "rgba(255,255,255,0.10)" } else { "rgba(95,61,62,0.92)" };
     let search_fg = if dark { ink } else { "#FBEFEF" };
@@ -44,10 +44,11 @@ button.pica-new-btn label, button.pica-primary label, button.pica-submit label {
 .pica-rail-left {{ background: {rail_bg}; border-right: 1px solid {hair}; }}
 .pica-rail-right {{ background: {rail_bg}; border-left: 1px solid {hair}; }}
 .pica-editor-pane {{ background: {editor_bg}; background-image: none; }}
+.pica-editor-scroll, .pica-editor-scroll viewport {{ background-color: {editor_bg}; background-image: none; }}
 .pica-header {{ background: transparent; }}
 .pica-logo {{ background: {tile_on}; border: 1px solid {hair}; border-radius: 9px; color: {accent}; font-size: 14px; font-weight: 700; }}
 .pica-site-name {{ font-size: 15px; font-weight: 600; color: {ink}; }}
-.pica-site-host {{ font-size: 11px; color: {mute}; }}
+.pica-site-host {{ font-size: 12px; color: {mute}; }}
 .pica-new-btn {{ background-color: {accent}; background-image: none; color: #FFFFFF; border: none; border-radius: 10px; min-height: 36px; font-size: 13px; font-weight: 600; box-shadow: none; }}
 .pica-new-btn:hover {{ background-color: shade({accent}, 0.92); }}
 .pica-search {{
@@ -55,7 +56,8 @@ button.pica-new-btn label, button.pica-primary label, button.pica-submit label {
     min-height: 32px; padding: 0 8px; font-size: 13px; box-shadow: none;
 }}
 entry.pica-search {{ color: {search_fg}; caret-color: {search_fg}; }}
-entry.pica-search placeholder {{ color: alpha({search_fg}, 0.72); }}
+entry.pica-search.placeholder {{ color: alpha({search_fg}, 0.80); }}
+.pica-search-hint {{ font-size: 13px; color: alpha({search_fg}, 0.85); }}
 .pica-search:focus {{ border-color: {accent}; }}
 .pica-section-label {{ font-size: 11px; font-weight: 500; color: {mute}; }}
 .pica-status-btn {{ background: transparent; background-image: none; border: none; border-radius: 6px; padding: 4px 8px; min-height: 26px; box-shadow: none; color: {dim}; font-size: 13px; }}
@@ -70,18 +72,18 @@ entry.pica-search placeholder {{ color: alpha({search_fg}, 0.72); }}
 .pica-article-list row:selected .pica-acard {{ background: {card_sel}; border-color: {card_sel_border}; }}
 .pica-article-list row:selected {{ background: transparent; background-image: none; }}
 .pica-acard-title {{ font-size: 13px; font-weight: 600; color: {ink}; }}
-.pica-acard-meta {{ font-size: 11px; color: {mute}; }}
+.pica-acard-meta {{ font-size: 12px; color: {mute}; }}
 .pica-acard-note {{ font-size: 11px; color: {dim}; }}
-.pica-badge {{ font-size: 10px; font-weight: 600; border-radius: 6px; padding: 2px 5px; background: {chip_bg}; color: {dim}; }}
+.pica-badge {{ font-size: 10px; font-weight: 600; border-radius: 6px; padding: 2px 6px; background: {chip_bg}; color: {dim}; }}
 .pica-badge.blue {{ background: rgba(0,123,255,0.14); color: {accent}; }}
 .pica-badge.orange {{ background: rgba(180,83,9,0.16); color: {warning}; }}
 .pica-badge.green {{ background: rgba(21,128,61,0.14); color: {success}; }}
 .pica-badge.red {{ background: rgba(220,38,38,0.14); color: {danger}; }}
 .pica-account {{ background: transparent; }}
-.pica-avatar {{ background: {tile_on}; color: {accent}; border-radius: 100px; font-size: 11px; font-weight: 700; min-width: 28px; min-height: 28px; }}
+.pica-avatar {{ background: {tile_on}; color: {accent}; border-radius: 100px; font-size: 11px; font-weight: 700; min-width: 30px; min-height: 30px; padding: 0; }}
 .pica-account-name {{ font-size: 12px; font-weight: 600; color: {ink}; }}
 .pica-account-role {{ font-size: 11px; color: {mute}; }}
-.pica-link {{ background: transparent; background-image: none; border: none; box-shadow: none; min-width: 0; padding: 2px 3px; color: {accent}; font-size: 12px; font-weight: 500; }}
+.pica-link {{ background: transparent; background-image: none; border: none; box-shadow: none; min-width: 0; min-height: 22px; padding: 1px 3px; color: {accent}; font-size: 12px; font-weight: 500; }}
 .pica-link:hover {{ background: {hair_soft}; border-radius: 6px; }}
 .pica-save-dot {{ background: {success}; border-radius: 100px; min-width: 8px; min-height: 8px; }}
 .pica-save-dot.warn {{ background: {warning}; }}
@@ -90,10 +92,15 @@ entry.pica-search placeholder {{ color: alpha({search_fg}, 0.72); }}
 .pica-save-state {{ font-size: 12px; font-weight: 600; color: {ink}; }}
 .pica-save-sub {{ font-size: 11px; color: {mute}; }}
 .pica-pill {{
-    background-color: {pill_bg}; background-image: none; color: {ink}; border: 1px solid {hair}; border-radius: 9px;
-    min-height: 32px; padding: 0 12px; font-size: 12px; font-weight: 500; box-shadow: none;
+    background-color: transparent; background-image: none; color: {dim}; border: 1px solid transparent; border-radius: 9px;
+    min-height: 30px; padding: 0 10px; font-size: 12px; font-weight: 500; box-shadow: none;
 }}
-.pica-pill:hover {{ background-color: {card_hover}; }}
+.pica-pill:hover {{ background-color: {hair_soft}; color: {ink}; }}
+.pica-drop {{
+    background-color: {pill_bg}; background-image: none; color: {ink}; border: 1px solid {hair};
+    border-radius: 9px; min-height: 32px; padding: 0 12px; font-size: 12px; font-weight: 600; box-shadow: none;
+}}
+.pica-drop:hover {{ background-color: {card_hover}; }}
 .pica-pill arrow {{ min-width: 10px; }}
 .pica-primary {{
     background-color: {accent}; background-image: none; color: #FFFFFF; border: none; border-radius: 9px;
@@ -132,7 +139,7 @@ entry.pica-search placeholder {{ color: alpha({search_fg}, 0.72); }}
 .pica-block-kind {{ font-size: 10px; font-weight: 600; color: {mute}; }}
 .pica-imageblock {{ background: {card}; border: 1px solid {hair_soft}; border-radius: 12px; padding: 10px; }}
 .pica-search entry {{ background-color: {search_bg}; color: {search_fg}; }}
-.pica-imageframe {{ background: {card}; background-image: none; border: 1px solid {hair}; border-radius: 10px; min-height: 88px; color: {dim}; font-size: 12px; }}
+.pica-imageframe {{ background: {card}; background-image: none; border: 1px solid {hair}; border-radius: 10px; min-height: 64px; color: {dim}; font-size: 12px; }}
 .pica-warn-text {{ font-size: 11px; color: {danger}; }}
 .pica-ok-text {{ font-size: 11px; color: {success}; }}
 .pica-toolbar {{ background-color: {pill_bg}; background-image: none; border: 1px solid {hair}; border-radius: 10px; padding: 3px; }}
@@ -159,19 +166,35 @@ entry.pica-search placeholder {{ color: alpha({search_fg}, 0.72); }}
 .pica-check.missing {{ color: {danger}; }}
 .pica-check.hint {{ color: {warning}; }}
 .pica-check.ok {{ color: {success}; }}
-.pica-modal-scrim {{ background: {scrim}; }}
-.pica-modal {{ background: {root_bg}; border: 1px solid {hair}; border-radius: 14px; padding: 18px; }}
+.pica-modal-scrim {{ background-color: {scrim}; background-image: none; }}
+.pica-modal {{ background-color: {editor_bg}; background-image: none; border: 1px solid {hair}; border-radius: 16px; padding: 20px; box-shadow: 0 12px 40px rgba(0,0,0,0.28); }}
+.pica-ghost {{ background-color: {pill_bg}; background-image: none; color: {ink}; border: 1px solid {hair}; border-radius: 9px; min-height: 30px; padding: 0 12px; font-size: 12px; font-weight: 500; box-shadow: none; }}
+.pica-ghost:hover {{ background-color: {card_hover}; }}
+.pica-modal-close {{ background: transparent; background-image: none; border: none; box-shadow: none; min-width: 26px; min-height: 26px; padding: 0; color: {mute}; font-size: 15px; border-radius: 8px; }}
+.pica-modal-close:hover {{ background-color: {hair_soft}; color: {ink}; }}
+.pica-listitem {{ background-color: transparent; background-image: none; border: 1px solid transparent; border-radius: 8px; padding: 7px 10px; color: {ink}; font-size: 13px; font-weight: 500; box-shadow: none; }}
+.pica-listitem:hover {{ background-color: {hair_soft}; border-color: {hair_soft}; }}
+.pica-media-title {{ font-size: 13px; font-weight: 600; color: {ink}; }}
+.pica-media-alt {{ font-size: 11px; color: {mute}; }}
+.pica-selected-note {{ font-size: 12px; font-weight: 600; color: {accent}; }}
+.pica-imageframe label {{ font-size: 13px; font-weight: 600; color: {dim}; }}
 .pica-modal-title {{ font-size: 17px; font-weight: 600; color: {ink}; }}
 .pica-input-dark {{ background: {input_bg_dark}; color: {ink}; border: 1px solid {hair}; border-radius: 100px; min-height: 32px; padding: 0 10px; font-size: 13px; }}
 .pica-input-dark:focus {{ border-color: {accent}; }}
 .pica-toast {{ background: {ink}; color: {root_bg}; border-radius: 10px; padding: 8px 14px; font-size: 12px; }}
-.pica-login-card {{ background: {card}; border: 1px solid {hair}; border-radius: 16px; padding: 26px 28px; }}
+.pica-login-card {{ background-color: {editor_bg}; border: 1px solid {hair}; border-radius: 16px; padding: 26px 28px; box-shadow: 0 10px 30px rgba(0,0,0,0.10); }}
 .pica-login-title {{ font-size: 20px; font-weight: 700; color: {ink}; }}
 .pica-login-text {{ font-size: 12px; color: {mute}; }}
 .pica-error {{ font-size: 12px; color: {danger}; }}
 .pica-banner {{ background: rgba(180,83,9,0.16); border: 1px solid rgba(180,83,9,0.35); border-radius: 8px; padding: 8px 12px; font-size: 12px; color: {warning}; }}
 .pica-media-tile {{ background: {card}; border: 1px solid {hair_soft}; border-radius: 10px; padding: 10px; }}
 .pica-media-tile:hover {{ background: {card_hover}; }}
+.pica-media-tile.selected {{ background: {card_sel}; border: 2px solid {accent}; }}
+.pica-logo {{ padding: 0; }}
+.pica-export-row {{ background: {chip_bg}; border: 1px solid {hair_soft}; border-radius: 10px; padding: 8px 10px; }}
+.pica-warning-row {{ background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.25); border-radius: 8px; padding: 6px 8px; }}
+.pica-checkmark {{ color: {success}; font-size: 12px; }}
+.pica-dotsep {{ color: {mute}; }}
 .pica-diff-add {{ color: {success}; }}
 .pica-diff-del {{ color: {danger}; }}
 .pica-bullet {{ font-size: 14px; color: {mute}; }}
