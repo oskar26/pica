@@ -8,7 +8,7 @@
 #   --bin <path>         Compiled finn-pica executable (default: target/release/finn-pica)
 #   --output-dir <dir>   Archive directory (default: <repo>/dist)
 #   --key <priv.pem>     Sign with an Ed25519 private key
-#   --pubkey <pub.pem>   Public key for verify (default: keys/vox-icari.pub.pem)
+#   --pubkey <pub.pem>   Public key for verify (default: keys/oskar.pub.pem)
 #   --arch <arch>        Target architecture (default: host)
 #   --unsigned           Unsigned development archive
 #   --check              Resolve and print the plan, then stop
@@ -68,7 +68,7 @@ if [ -z "$key" ] && [ "$unsigned" -eq 0 ]; then
     printf 'package.sh: no --key given, building an unsigned archive\n' >&2
 fi
 if [ -z "$pubkey" ]; then
-    for candidate in "$repo/keys/vox-icari.pub.pem" "${key%.key.pem}.pub.pem"; do
+    for candidate in "$repo/keys/oskar.pub.pem" "${key%.key.pem}.pub.pem"; do
         if [ -n "$key" ] && [ -f "$candidate" ]; then pubkey=$candidate; break; fi
     done
 fi

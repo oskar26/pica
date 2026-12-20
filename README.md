@@ -98,7 +98,7 @@ Not in 0.1.1 yet (phase 2, listed in [PLAN.md](PLAN.md)):
 
 Once the FinnOS change described in [PLAN.md](PLAN.md) section 5.3 is merged,
 Pica appears in the Store under Productivity as a verified third-party app
-with publisher VOX ICARI. The store downloads the release archive, checks the
+with publisher Oskar. The store downloads the release archive, checks the
 pinned SHA-256 and the publisher signature, and installs it into the user's
 home directory.
 
@@ -114,7 +114,7 @@ scripts/install.sh pica-0.1.1-x86_64.finnapp
 ```
 
 The installer verifies the Ed25519 signature with `tools/finn-sdk` and the
-public key in [keys/vox-icari.pub.pem](keys/vox-icari.pub.pem) before it
+public key in [keys/oskar.pub.pem](keys/oskar.pub.pem) before it
 unpacks anything. To remove Pica again:
 
 ```sh
@@ -132,7 +132,7 @@ scripts/build.sh            # cargo build --release --locked
 scripts/test.sh             # unit tests and preview screenshots
 scripts/screenshots.sh      # regenerate docs/screenshots (uses xvfb-run when headless)
 scripts/package.sh --unsigned   # unsigned development archive in dist/
-scripts/package.sh --key <private.pem> --pubkey keys/vox-icari.pub.pem
+scripts/package.sh --key <private.pem> --pubkey keys/oskar.pub.pem
 ```
 
 The crate depends on `finn-ui` from
@@ -181,13 +181,11 @@ tools/finn-sdk              FinnOS packaging and verification CLI (from FinnOS, 
 ## Built for FinnOS
 
 <p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/finnos-logo-light.svg">
-    <img src="docs/assets/finnos-logo-dark.svg" width="56" height="56" alt="FinnOS logo">
-  </picture>
-  &nbsp;
-  <a href="https://vox-icari.de/">
-    <img src="docs/assets/vox-icari-logo.png" width="150" alt="VOX ICARI logo">
+  <a href="https://github.com/Finn-Technologies/FinnOS">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/finnos-logo-light.svg">
+      <img src="docs/assets/finnos-logo-dark.svg" width="56" height="56" alt="FinnOS logo">
+    </picture>
   </a>
 </p>
 
@@ -197,10 +195,9 @@ the same glass window, sidebar, card and preference components as the FinnOS
 system apps. It is a third-party app: not part of the OS image, not in
 `assets/apps.registry`, and not built by the FinnOS root Makefile.
 
-Pica is made by [VOX ICARI](https://vox-icari.de/), the independent student
-newspaper of Friedrich-Wilhelm-Gymnasium in Cologne. The app itself stays
+Pica is made by [Oskar](https://github.com/oskar26). The app itself stays
 neutral: the name and icon of the newspaper come from its own WordPress site,
-and "By VOX ICARI" appears in the info area only.
+and "By Oskar" appears in the info area only.
 
 ## License and credits
 

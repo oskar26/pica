@@ -12,7 +12,7 @@ set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd -- "$script_dir/.." && pwd)
-pubkey="$repo/keys/vox-icari.pub.pem"
+pubkey="$repo/keys/oskar.pub.pem"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 apps_root="$data_home/finn/apps"
 bundle="$apps_root/pica.finnapp"

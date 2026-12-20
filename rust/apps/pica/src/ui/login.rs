@@ -79,7 +79,7 @@ pub fn build_login_view(
     card.add(&button);
 
     let footer = Label::new(Some(&format!(
-        "Pica {} · By VOX ICARI · FinnOS",
+        "Pica {} · By Oskar · FinnOS",
         env!("CARGO_PKG_VERSION")
     )));
     footer.set_xalign(0.0);

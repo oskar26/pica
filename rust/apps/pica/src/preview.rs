@@ -31,7 +31,7 @@ fn demo_content() -> String {
         "<!-- /wp:paragraph -->",
         "",
         "<!-- wp:image {\"id\":42} -->",
-        "<figure class=\"wp-block-image\"><img src=\"https://vox-icari.example/wp-content/uploads/2026/12/druck.jpg\" alt=\"Frisch gedruckte Seiten liegen auf einem Tisch\"/><figcaption>Die erste Auflage liegt im Sekretariat.<span class=\"bildnachweis\">Foto: Mara Klein / Wikimedia Commons, CC BY-SA 4.0</span></figcaption></figure>",
+        "<figure class=\"wp-block-image\"><img src=\"https://zeitung.example/wp-content/uploads/2026/12/druck.jpg\" alt=\"Frisch gedruckte Seiten liegen auf einem Tisch\"/><figcaption>Die erste Auflage liegt im Sekretariat.<span class=\"bildnachweis\">Foto: Mara Klein / Wikimedia Commons, CC BY-SA 4.0</span></figcaption></figure>",
         "<!-- /wp:image -->",
         "",
         "<!-- wp:paragraph -->",
@@ -63,7 +63,7 @@ fn demo_article() -> Article {
     Article {
         local_id: "demo-1".into(),
         remote_id: 118,
-        site_url: "https://vox-icari.example".into(),
+        site_url: "https://zeitung.example".into(),
         title: "Warum unsere Zeitung wieder gedruckt wird".into(),
         status: "draft".into(),
         content: demo_content(),
@@ -82,7 +82,7 @@ fn demo_article() -> Article {
         },
         featured_image_alt: "Frisch gedruckte Seiten liegen auf einem Tisch".into(),
         last_remote_modified: "2026-12-19T18:20:00".into(),
-        link: "https://vox-icari.example/?p=118".into(),
+        link: "https://zeitung.example/?p=118".into(),
         ..Article::default()
     }
 }
@@ -121,10 +121,10 @@ pub fn build(screen: &str) -> PreviewState {
         screen.trim_start_matches('=').to_string()
     };
     let site = SiteInfo {
-        site_url: "https://vox-icari.example".into(),
-        name: "VOX ICARI".into(),
+        site_url: "https://zeitung.example".into(),
+        name: "Schulzeitung".into(),
         description: "Unabhängige Schülerzeitung".into(),
-        home_url: "https://vox-icari.example".into(),
+        home_url: "https://zeitung.example".into(),
         site_icon_url: None,
         application_passwords: true,
         namespaces: vec!["wp/v2".into()],

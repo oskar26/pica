@@ -35,11 +35,6 @@ verify `.finnapp` archives without a FinnOS checkout. MIT licensed, Copyright
 From the FinnOS repository (`assets/icons/shell`). MIT licensed, Copyright (c)
 2026 The FinnOS contributors.
 
-## VOX ICARI mark (`docs/assets/vox-icari-logo.png`, `docs/assets/vox-icari.svg`)
-
-Wordmark and wing mark of VOX ICARI, https://vox-icari.de/ , used in the
-README to name the publisher. Not covered by the MIT license of the code.
-
 ## Rust crates
 
 `gtk`, `glib`, `gio`, `cairo`, `pango`, `serde`, `serde_json`, `ureq`,

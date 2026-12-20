@@ -34,18 +34,18 @@ jobs:
         run: |
           test -n "$SIGNING_KEY" || { echo "FINNAPP_SIGNING_KEY secret missing" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/keys/vox-icari.key.pem"
-          chmod 600 "$RUNNER_TEMP/keys/vox-icari.key.pem"
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/keys/oskar.key.pem"
+          chmod 600 "$RUNNER_TEMP/keys/oskar.key.pem"
 
       - name: Package signed .finnapp
         run: |
           scripts/package.sh \
-            --key "$RUNNER_TEMP/keys/vox-icari.key.pem" \
-            --pubkey keys/vox-icari.pub.pem
+            --key "$RUNNER_TEMP/keys/oskar.key.pem" \
+            --pubkey keys/oskar.pub.pem
 
       - name: Verify signature with the shipped key
         run: |
-          python3 tools/finn-sdk verify dist/pica-*.finnapp --pubkey keys/vox-icari.pub.pem
+          python3 tools/finn-sdk verify dist/pica-*.finnapp --pubkey keys/oskar.pub.pem
 
       - name: Plain binary tarball and checksums
         run: |
@@ -57,8 +57,8 @@ jobs:
           cp README.md LICENSE CREDITS.md "$stage/share/doc/pica/"
           tar -czf "dist/pica-$version-x86_64-linux.tar.gz" -C "$stage" .
           cp scripts/install.sh "dist/install-pica.sh"
-          cp keys/vox-icari.pub.pem "dist/vox-icari.pub.pem"
-          (cd dist && sha256sum pica-*.finnapp pica-*.finnapp.sha256 pica-*-linux.tar.gz install-pica.sh vox-icari.pub.pem > SHA256SUMS)
+          cp keys/oskar.pub.pem "dist/oskar.pub.pem"
+          (cd dist && sha256sum pica-*.finnapp pica-*.finnapp.sha256 pica-*-linux.tar.gz install-pica.sh oskar.pub.pem > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - name: Publish release
@@ -70,5 +70,5 @@ jobs:
             dist/pica-*.finnapp.sha256
             dist/pica-*-linux.tar.gz
             dist/install-pica.sh
-            dist/vox-icari.pub.pem
+            dist/oskar.pub.pem
             dist/SHA256SUMS

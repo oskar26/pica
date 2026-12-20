@@ -32,7 +32,7 @@ These are product rules from the concept, not implementation details:
 - The application password lives in memory only, until FinnOS has a keyring
   for apps. Signing out clears it.
 - The UI is neutral. Name and icon of the newspaper come from its own site.
-  "By VOX ICARI" appears only in the info dialog.
+  "By Oskar" appears only in the info dialog.
 - German source language with an English message table.
 
 ## 3. Architecture
@@ -127,7 +127,7 @@ Keyboard: Ctrl+N new article, Ctrl+S save and upload, Ctrl+F list search,
 Ctrl+P preview, Esc closes dialogs. Every interactive control is a GTK button
 or entry, reachable with Tab.
 
-Info dialog shows version, license and "By VOX ICARI".
+Info dialog shows version, license and "By Oskar".
 
 ## 4. Phases
 
@@ -188,13 +188,13 @@ offscreen preview screenshot as an artifact.
 `pica-<version>-x86_64.finnapp` (finnapp-v1 archive: `bin/finn-pica`,
 `share/icons/pica.svg`, `share/finn/apps/pica/LICENSE`, manifest) with the
 `finn-sdk` CLI, sign the manifest with the repository Ed25519 key stored as a
-GitHub secret, verify with the public key committed at `keys/vox-icari.pub.pem`,
+GitHub secret, verify with the public key committed at `keys/oskar.pub.pem`,
 and publish a GitHub release with:
 
 - `pica-<version>-x86_64.finnapp`
 - `pica-<version>-x86_64.finnapp.sha256`
 - `pica-<version>-x86_64.tar.gz` (plain binary plus icon and README)
-- `vox-icari.pub.pem` and `SHA256SUMS`
+- `oskar.pub.pem` and `SHA256SUMS`
 
 The same archive installs by hand (scripts/install.sh, no root, writes only
 under `~/.local/share/finn/apps` and `~/.local/share/applications`) and by the
@@ -211,7 +211,7 @@ Changes in FinnOS (`apps/store`, a PR to `Finn-Technologies/FinnOS`; the apps
 scope belongs to Abhi, so it goes through the coordination board and review):
 
 1. `curated_catalog.cpp`: a third-party section with the Pica entry. `developer`
-   and `verified_source` are "VOX ICARI", `verified = true`, `curated = true`,
+   and `verified_source` are "Oskar", `verified = true`, `curated = true`,
    ecosystem Native, category Productivity, `download_url` and `sha256` pinned
    to the exact release archive, measured `size_label`, `accent_hex` from the
    publisher palette (`#7546d7`), permissions Wayland and Network.
@@ -243,7 +243,7 @@ and a personal repository, which is what "third party" means here.
 
 - Feature parity: phase 1 lacks export, revisions, notes, media library and the
   rich block editors. The README and the Store description say so.
-- The Ed25519 key that signs releases belongs to VOX ICARI and lives only in
+- The Ed25519 key that signs releases belongs to Oskar and lives only in
   GitHub secrets and an offline copy; loss of the key means a new key and a
   new Store pin.
 - The Store download path is new code in the store controller. It is unit
