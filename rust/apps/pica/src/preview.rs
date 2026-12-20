@@ -183,7 +183,7 @@ pub fn build(screen: &str) -> PreviewState {
     ];
     if screen_name == "statuses15" {
         for (i, name) in [
-            "Archiviert", "Geplant", "Korrektur", "Freigegeben", "Gesperrt", "Layout",
+            "Archiviert", "Geplant", "Korrektur", "Gesperrt", "Layout",
             "Lektorat", "Fototermin", "Druck", "Online", "Sonderseite", "Kurz",
             "Interview", "Rezension", "Wochenrückblick",
         ]
@@ -256,6 +256,8 @@ pub fn build(screen: &str) -> PreviewState {
             alt: "Die Essensausgabe in der großen Pause".into(),
             caption: "Die Essensausgabe in der großen Pause.".into(),
             title: "ausgabe.jpg".into(),
+            width: 760,
+            height: 506,
         },
         MediaItem {
             id: 43,
@@ -263,6 +265,8 @@ pub fn build(screen: &str) -> PreviewState {
             alt: "Neue Mensa".into(),
             caption: "Blick in die neue Mensa.".into(),
             title: "mensa.jpg".into(),
+            width: 760,
+            height: 506,
         },
     ];
     PreviewState {

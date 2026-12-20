@@ -1703,6 +1703,61 @@ pub fn image_has_credit(block: &Block) -> bool {
         || block.inner_html.to_ascii_lowercase().contains("foto:")
 }
 
+
+/// Plain item texts of a list block, in source order.
+pub fn list_items(block: &Block) -> Vec<String> {
+    editable_text(block)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// Rewrite the items of a flat list block (ordered flag stays in attrs).
+pub fn set_list_items(block: &mut Block, items: &[String]) {
+    if block.name != "core/list" {
+        return;
+    }
+    let mut html = String::new();
+    for item in items {
+        let item = item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        html.push_str(&format!("<li>{}</li>\n", escape_html(item)));
+    }
+    block.inner_html = html;
+    block.dirty = true;
+}
+
+/// Real word count over the block tree (no block comments, no markup).
+pub fn word_count(blocks: &[Block]) -> usize {
+    let mut total = 0usize;
+    for block in blocks {
+        if block.is_free() {
+            continue;
+        }
+        match block.name.as_str() {
+            "core/separator" | "core/spacer" | "core/image" | "core/footnotes" => {}
+            "core/list" => {
+                if has_real_inner_blocks(block) {
+                    total += word_count(&block.inner_blocks);
+                } else {
+                    total += plain_text(&editable_text(block)).split_whitespace().count();
+                }
+            }
+            _ => {
+                if !block.inner_blocks.is_empty() {
+                    total += word_count(&block.inner_blocks);
+                } else {
+                    total += plain_text(&editable_text(block)).split_whitespace().count();
+                }
+            }
+        }
+    }
+    total
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

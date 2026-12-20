@@ -152,6 +152,8 @@ pub struct MediaItem {
     pub alt: String,
     pub caption: String,
     pub title: String,
+    pub width: i64,
+    pub height: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -525,6 +527,8 @@ pub fn parse_media(value: &Value) -> MediaItem {
             .or_else(|| value.pointer("/title/rendered").and_then(Value::as_str))
             .unwrap_or("")
             .to_string(),
+        width: value.pointer("/media_details/width").and_then(Value::as_i64).unwrap_or(0),
+        height: value.pointer("/media_details/height").and_then(Value::as_i64).unwrap_or(0),
     }
 }
 

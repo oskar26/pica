@@ -7,7 +7,7 @@ use crate::diff;
 use crate::i18n::{english, tr};
 use crate::wp::{MediaItem, Term, WpClient};
 use finn_ui::gtk::{
-    self, glib, prelude::*, Align, Box, CheckButton, Entry, ListBoxRow, Orientation, TextView,
+    self, glib, prelude::*, Align, Box, CheckButton, Entry, Label, ListBoxRow, Orientation, TextView,
 };
 use finn_ui::style;
 use std::cell::RefCell;
@@ -55,13 +55,8 @@ impl App {
         let selected_group = self.group.borrow().clone();
         let all: Vec<crate::article::Article> =
             self.drafts.borrow().iter().map(|d| d.article.clone()).collect();
-        let preview_counts = [4usize, 3, 1, 0, 1];
-        for (group_index, slug) in RAIL_GROUPS.iter().enumerate() {
-            let count = if self.preview {
-                preview_counts[group_index]
-            } else {
-                all.iter().filter(|a| a.status == *slug).count()
-            };
+        for slug in RAIL_GROUPS.iter() {
+            let count = all.iter().filter(|a| a.status == *slug).count();
             let row = Box::new(Orientation::Horizontal, 6);
             row.set_margin_start(2);
             row.set_margin_end(2);
@@ -98,7 +93,7 @@ impl App {
         };
         let articles: Vec<crate::article::Article> = all
             .iter()
-            .filter(|a| self.preview || a.status == selected_group)
+            .filter(|a| a.status == selected_group)
             .filter(|a| {
                 needle.is_empty()
                     || format!("{} {}", a.title, a.excerpt).to_lowercase().contains(&needle)
@@ -153,10 +148,26 @@ impl App {
             style(&chip, chip_class);
             top.pack_start(&title, true, true, 0);
             card.pack_start(&top, false, false, 0);
-            let meta = format!("{} · {}", self.category_name(&article), "09:41");
+            let category = self.category_name(&article);
+            let local_save = self
+                .drafts
+                .borrow()
+                .iter()
+                .find(|d| d.article.local_id == article.local_id)
+                .map(|d| d.last_local_save)
+                .unwrap_or(0);
+            let time = crate::ui::time_hhmm(&article.last_remote_modified, local_save);
+            let meta = match (category.is_empty(), time.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => time,
+                (false, true) => category,
+                (false, false) => format!("{category} · {time}"),
+            };
             let meta_row = Box::new(Orientation::Horizontal, 6);
             let meta_lbl = lbl(&meta, "pica-acard-meta");
             meta_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            meta_lbl.set_hexpand(true);
+            let chip = chip;
             meta_row.pack_start(&meta_lbl, true, true, 0);
             meta_row.pack_end(&chip, false, false, 0);
             card.pack_start(&meta_row, false, false, 0);
@@ -214,16 +225,22 @@ impl App {
         let labels = [
             tr("Beitrag", "Post"),
             tr("Quellen", "Sources"),
-            if missing > 0 {
-                format!("{} {missing}", tr("Prüfen", "Check"))
-            } else {
-                tr("Prüfen", "Check")
-            },
+            tr("Prüfen", "Check"),
             tr("Notizen", "Notes"),
             tr("Versionen", "Revisions"),
         ];
-        for (b, label) in self.tab_buttons.iter().zip(labels.iter()) {
-            b.set_label(label);
+        for (i, label) in labels.iter().enumerate() {
+            if let Some(l) = self.tab_labels.get(i) {
+                l.set_text(label);
+            }
+            if let Some(badge) = self.tab_badges.get(i) {
+                if i == 2 {
+                    badge.set_text(&missing.to_string());
+                    badge.set_visible(missing > 0);
+                } else {
+                    badge.set_visible(false);
+                }
+            }
         }
         for child in self.tab_box.children() {
             self.tab_box.remove(&child);
@@ -250,8 +267,6 @@ impl App {
         let editable = article.is_editable_content();
         // Beitragsbild
         let img = self.section(&tr("Beitragsbild", "Featured image"));
-        let frame = Box::new(Orientation::Vertical, 0);
-        style(&frame, "pica-imageframe");
         let media = self
             .cat
             .borrow()
@@ -259,23 +274,37 @@ impl App {
             .iter()
             .find(|m| m.id == article.featured_media_id)
             .cloned();
-        let flabel_text = match (article.featured_media_id > 0, media.as_ref()) {
-            (true, Some(m)) => m.title.clone(),
-            (true, None) => format!("Beitragsbild #{}", article.featured_media_id),
-            (false, _) => tr("Kein Bild gewählt", "No image chosen").to_string(),
-        };
-        let flabel = lbl(&flabel_text, "");
-        flabel.set_halign(Align::Center);
-        flabel.set_valign(Align::Center);
-        frame.pack_start(&flabel, true, true, 0);
-        img.pack_start(&frame, false, false, 0);
-        if let Some(m) = media.as_ref() {
-            let frame_ref = frame.clone();
-            let url = m.url.clone();
-            let app_thumb = self.clone();
-            glib::idle_add_local_once(move || {
-                app_thumb.attach_thumbnail(&frame_ref, &url, 96);
-            });
+        let has_image = article.featured_media_id > 0;
+        if has_image {
+            let frame = Box::new(Orientation::Vertical, 0);
+            style(&frame, "pica-imageframe");
+            let flabel_text = match media.as_ref() {
+                Some(m) => m.title.clone(),
+                None => format!("Beitragsbild #{}", article.featured_media_id),
+            };
+            let flabel = lbl(&flabel_text, "");
+            flabel.set_halign(Align::Center);
+            flabel.set_valign(Align::Center);
+            frame.pack_start(&flabel, true, true, 0);
+            img.pack_start(&frame, false, false, 0);
+            if let Some(m) = media.as_ref() {
+                let frame_ref = frame.clone();
+                let url = m.url.clone();
+                let app_thumb = self.clone();
+                glib::idle_add_local_once(move || {
+                    app_thumb.attach_thumbnail(&frame_ref, &url, 260, 150);
+                });
+            }
+        } else {
+            let empty = Box::new(Orientation::Horizontal, 6);
+            style(&empty, "pica-export-row");
+            empty.pack_start(
+                &lbl(&tr("Kein Bild gewählt", "No image chosen"), "pica-acard-meta"),
+                true,
+                true,
+                0,
+            );
+            img.pack_start(&empty, false, false, 0);
         }
         let credit = canonical_credit_line(&article.featured_image_credit);
         if !credit.is_empty() {
@@ -286,11 +315,13 @@ impl App {
             let pick = btn(&tr("Bild wählen", "Choose image"), "pica-link");
             let app = self.clone();
             pick.connect_clicked(move |_| app.open_media_picker(None));
-            let edit = btn(&tr("Ändern", "Change"), "pica-link");
-            let app = self.clone();
-            edit.connect_clicked(move |_| app.open_image_dialog(None));
             links.pack_start(&pick, false, false, 0);
-            links.pack_start(&edit, false, false, 0);
+            if has_image {
+                let edit = btn(&tr("Nachweis bearbeiten", "Edit credit"), "pica-link");
+                let app = self.clone();
+                edit.connect_clicked(move |_| app.open_image_dialog(None));
+                links.pack_start(&edit, false, false, 0);
+            }
         }
         img.pack_start(&links, false, false, 0);
         if !credit.is_empty() && article.featured_media_id > 0 {
@@ -436,6 +467,14 @@ impl App {
             });
         }
         excerpt.pack_start(&view, false, false, 0);
+        if article.excerpt.trim().is_empty() {
+            excerpt.pack_start(
+                &lbl(&tr("Ein bis zwei Sätze für die Übersicht", "One or two sentences for the overview"), "pica-hint"),
+                false,
+                false,
+                0,
+            );
+        }
         self.tab_box.pack_start(&excerpt, false, false, 0);
     }
 
@@ -453,6 +492,7 @@ impl App {
         for id in ids {
             let row = Box::new(Orientation::Horizontal, 6);
             style(&row, "pica-row-box");
+            row.set_halign(Align::Start);
             let name = catalog
                 .iter()
                 .find(|t| t.id == *id)
@@ -571,12 +611,34 @@ impl App {
                 check_label(key, english()),
                 if ok { tr("gesetzt", "set") } else { tr("fehlt (Pflicht)", "missing (required)") }
             );
-            let item = lbl(
-                &format!("{} {}", if ok { "✓" } else { "•" }, text),
-                if ok { "pica-check ok" } else { "pica-check missing" },
-            );
-            item.set_line_wrap(true);
-            self.tab_box.pack_start(&item, false, false, 0);
+            if ok {
+                let item = lbl(&format!("✓ {text}"), "pica-check ok");
+                self.tab_box.pack_start(&item, false, false, 0);
+            } else {
+                let b = gtk::Button::new();
+                b.set_focus_on_click(false);
+                let l = Label::new(Some(&format!("• {text}")));
+                l.set_xalign(0.0);
+                l.set_line_wrap(true);
+                style(&l, "pica-check missing");
+                b.add(&l);
+                style(&b, "pica-listitem");
+                let app = self.clone();
+                let key = key.to_string();
+                b.connect_clicked(move |_| match key.as_str() {
+                    "featured_image" | "image_credits" => app.open_image_dialog(None),
+                    "category" => {
+                        app.set_tab(0);
+                        app.pick_taxonomy(0);
+                    }
+                    "author" => {
+                        app.set_tab(0);
+                        app.pick_author();
+                    }
+                    _ => app.set_tab(0),
+                });
+                self.tab_box.pack_start(&b, false, false, 0);
+            }
         }
         for key in &result.hints {
             let item = lbl(
@@ -590,10 +652,6 @@ impl App {
         let app = self.clone();
         recheck.connect_clicked(move |_| app.check_and_submit(false));
         self.tab_box.pack_start(&recheck, false, false, 0);
-        let submit = btn(&tr("Zur Prüfung einreichen", "Submit for review"), "pica-primary");
-        let app = self.clone();
-        submit.connect_clicked(move |_| app.check_and_submit(true));
-        self.tab_box.pack_start(&submit, false, false, 0);
     }
 
     fn build_notizen_tab(&self) {
@@ -623,7 +681,17 @@ impl App {
             let card = Box::new(Orientation::Vertical, 4);
             style(&card, "pica-note-card");
             let head = Box::new(Orientation::Horizontal, 6);
-            head.pack_start(&lbl(&note.author, "pica-acard-title"), true, true, 0);
+            let when = if note.date.len() >= 16 {
+                crate::ui::time_day_hhmm(&note.date, 0)
+            } else {
+                String::new()
+            };
+            let who = if when.is_empty() {
+                note.author.clone()
+            } else {
+                format!("{} · {}", note.author, when)
+            };
+            head.pack_start(&lbl(&who, "pica-acard-title"), true, true, 0);
             if note.resolved {
                 head.pack_end(&lbl(&tr("Erledigt", "Resolved"), "pica-badge green"), false, false, 0);
             }
@@ -633,7 +701,7 @@ impl App {
             card.pack_start(&text, false, false, 0);
             if note.parent == 0 && article.remote_id > 0 {
                 let reply_row = Box::new(Orientation::Horizontal, 6);
-                let entry = text_entry(&tr("Antworten …", "Reply …"), "pica-entry");
+                let entry = text_entry(&tr("Antworten…", "Reply…"), "pica-entry");
                 entry.set_hexpand(true);
                 let send = btn(&tr("Senden", "Send"), "pica-ghost");
                 let app = self.clone();
@@ -686,15 +754,18 @@ impl App {
             let card = Box::new(Orientation::Vertical, 4);
             style(&card, "pica-row-box");
             let head = Box::new(Orientation::Horizontal, 6);
-            head.pack_start(
-                &lbl(
-                    &if rev.modified.is_empty() { format!("Version {}", rev.id) } else { rev.modified.clone() },
-                    "pica-acard-title",
-                ),
-                true,
-                true,
-                0,
-            );
+            let when = if rev.modified.is_empty() {
+                format!("Version {}", rev.id)
+            } else {
+                let day = crate::ui::time_day_hhmm(&rev.modified, 0);
+                format!("{day} {}", tr("Uhr", ""))
+            };
+            let who = if rev.author > 0 {
+                format!("{when} · {}", tr("Autor", "Author"))
+            } else {
+                when
+            };
+            head.pack_start(&lbl(&who.trim(), "pica-acard-title"), true, true, 0);
             card.pack_start(&head, false, false, 0);
             let row = Box::new(Orientation::Horizontal, 6);
             let compare = btn(&tr("Vergleichen", "Compare"), "pica-ghost");

@@ -11,7 +11,7 @@ use crate::store::DraftRecord;
 use crate::wp::{MediaItem, Term, WpClient};
 use finn_ui::glass::{GlassWindow, WindowControlsPill};
 use finn_ui::gtk::{
-    self, prelude::*, Align, Box, Button, Entry, FileChooserAction, FileChooserDialog, Label,
+    self, glib, prelude::*, Align, Box, Button, Entry, FileChooserAction, FileChooserDialog, Label,
     Orientation, PolicyType, ScrolledWindow, TextView,
 };
 use finn_ui::style;
@@ -83,7 +83,20 @@ pub fn build_login_page(
     let status = lbl("", "pica-error");
     status.set_line_wrap(true);
     card.pack_start(&status, false, false, 0);
-    let login_btn = btn(&tr("Bei deiner Redaktion anmelden", "Sign in to your newsroom"), "pica-primary");
+    let helper = lbl(
+        &tr(
+            "Anwendungspasswort in WordPress unter Benutzer → Profil erstellen.",
+            "Create the application password in WordPress under Users → Profile.",
+        ),
+        "pica-hint",
+    );
+    helper.set_line_wrap(true);
+    card.pack_start(&helper, false, false, 0);
+    let show_pw = gtk::CheckButton::with_label(&tr("Passwort anzeigen", "Show password"));
+    let pass_toggle = pass.clone();
+    show_pw.connect_toggled(move |c| pass_toggle.set_visibility(c.is_active()));
+    card.pack_start(&show_pw, false, false, 0);
+    let login_btn = btn(&tr("Anmelden", "Sign in"), "pica-primary");
     login_btn.set_size_request(-1, 38);
     card.pack_start(&login_btn, false, false, 0);
 
@@ -137,8 +150,12 @@ impl App {
         let outer = Box::new(Orientation::Vertical, 0);
         outer.set_halign(Align::Center);
         outer.set_valign(Align::Center);
+        outer.set_margin_start(40);
+        outer.set_margin_end(40);
+        outer.set_margin_top(24);
+        outer.set_margin_bottom(24);
         let card = Box::new(Orientation::Vertical, 10);
-        card.set_size_request(width, -1);
+        card.set_size_request(width.clamp(320, 920), -1);
         style(&card, "pica-modal");
         let title_row = Box::new(Orientation::Horizontal, 8);
         title_row.pack_start(&lbl(title, "pica-modal-title"), true, true, 0);
@@ -240,13 +257,25 @@ impl App {
             }
         };
         let mut entries = Vec::new();
+        let preview_box = Box::new(Orientation::Vertical, 0);
+        style(&preview_box, "pica-imageframe");
+        preview_box.set_size_request(-1, 120);
+        if !fields.url.is_empty() {
+            self.attach_thumbnail(&preview_box, &fields.url, 480, 120);
+        } else {
+            let ph = lbl(&tr("Keine Bildvorschau", "No image preview"), "pica-hint");
+            ph.set_halign(Align::Center);
+            ph.set_valign(Align::Center);
+            preview_box.pack_start(&ph, true, true, 0);
+        }
+        card.pack_start(&preview_box, false, false, 0);
         let labels = [
             if block_index.is_some() { tr("Bildadresse", "Image URL") } else { tr("Bildadresse (nur Anzeige)", "Image URL (display only)") },
             tr("Bildunterschrift", "Caption"),
-            tr("Alternativtext (für blinde Leser)", "Alt text (for screen readers)"),
-            tr("Urheber", "Creator"),
-            tr("Herkunft", "Origin"),
-            tr("Lizenz", "License"),
+            tr("Alternativtext (Alt-Text)", "Alt text"),
+            tr("Bildnachweis: Urheber *", "Credit: creator *"),
+            tr("Bildnachweis: Herkunft *", "Credit: origin *"),
+            tr("Bildnachweis: Lizenz *", "Credit: license *"),
             tr("Link zum Nachweis", "Credit link"),
         ];
         let values = [
@@ -258,9 +287,27 @@ impl App {
             fields.credit_license.clone(),
             fields.credit_link.clone(),
         ];
-        for (label, value) in labels.iter().zip(values.iter()) {
+        let hints = [
+            "https://…/bild.jpg",
+            "Text unter dem Bild",
+            "Beschreibt das Bild für blinde Leser",
+            "Name der Person oder Redaktion",
+            "Woher stammt das Bild?",
+            "z. B. CC BY-SA 4.0",
+            "https://… (zur Quelle des Nachweises)",
+        ];
+        let required_hint = lbl(
+            &tr(
+                "* Pflicht für den Bildnachweis (mindestens Urheber, Herkunft oder Lizenz).",
+                "* Required for the image credit (creator, origin or license at least).",
+            ),
+            "pica-hint",
+        );
+        required_hint.set_line_wrap(true);
+        card.pack_start(&required_hint, false, false, 0);
+        for ((label, value), hint) in labels.iter().zip(values.iter()).zip(hints.iter()) {
             card.pack_start(&lbl(label, "pica-field-label"), false, false, 0);
-            let e = text_entry("", "pica-entry");
+            let e = text_entry(hint, "pica-entry");
             e.set_text(value);
             card.pack_start(&e, false, false, 0);
             entries.push(e);
@@ -366,12 +413,35 @@ impl App {
             let tile = gtk::Button::new();
             tile.set_focus_on_click(false);
             style(&tile, "pica-media-tile");
-            let inner = Box::new(Orientation::Horizontal, 8);
+            let inner = Box::new(Orientation::Horizontal, 10);
+            inner.set_margin_end(6);
+            let thumb = Box::new(Orientation::Vertical, 0);
+            style(&thumb, "pica-media-thumb");
+            thumb.set_size_request(72, 48);
+            let app_thumb = self.clone();
+            let thumb_ref = thumb.clone();
+            let thumb_url = item.url.clone();
+            glib::idle_add_local_once(move || {
+                app_thumb.attach_thumbnail(&thumb_ref, &thumb_url, 72, 48);
+            });
+            inner.pack_start(&thumb, false, false, 0);
             let col = Box::new(Orientation::Vertical, 2);
             col.set_hexpand(true);
             col.pack_start(&lbl(&item.title, "pica-media-title"), false, false, 0);
+            let mut meta_line = String::new();
+            if item.width > 0 && item.height > 0 {
+                meta_line = format!("{}×{} px", item.width, item.height);
+            }
             if !item.alt.is_empty() {
-                col.pack_start(&lbl(&item.alt, "pica-media-alt"), false, false, 0);
+                if !meta_line.is_empty() {
+                    meta_line.push_str(" · ");
+                }
+                meta_line.push_str(&item.alt);
+            }
+            if !meta_line.is_empty() {
+                let ml = lbl(&meta_line, "pica-media-alt");
+                ml.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                col.pack_start(&ml, false, false, 0);
             }
             inner.pack_start(&col, true, true, 0);
             let id = item.id;
@@ -404,7 +474,7 @@ impl App {
         }
         scroll.add(&list);
         card.pack_start(&scroll, true, true, 0);
-        card.pack_start(&sel_label, false, false, 0);
+        let _ = &sel_label;
         let tiles_filter = tiles.clone();
         search.connect_changed(move |entry| {
             let needle = entry.text().to_lowercase();
@@ -641,7 +711,7 @@ impl App {
     }
 
     pub fn open_conflict_dialog(&self, record: DraftRecord) {
-        let card = self.open_modal(&tr("Dieser Artikel wurde online geändert", "This article changed online"), 760);
+        let card = self.open_modal(&tr("Dieser Artikel wurde online geändert", "This article changed online"), 860);
         let text = lbl(
             &tr(
                 "Seit du ihn geöffnet hast, wurde er online geändert. Wähle, welche Fassung gilt.",
@@ -685,6 +755,7 @@ impl App {
                 .join(" · ");
             let body = lbl(&plain.chars().take(420).collect::<String>(), "pica-acard-meta");
             body.set_line_wrap(true);
+            body.set_max_width_chars(44);
             col.pack_start(&body, false, false, 0);
             cols.pack_start(&col, true, true, 0);
         }
@@ -692,23 +763,33 @@ impl App {
         let local = blocks::plain_text(&record.article.content);
         let remote = blocks::plain_text(&remote_content);
         let mut markup = String::new();
+        let mut visible_chars = 0usize;
         for op in diff::diff_words(&remote, &local) {
-            match op {
-                diff::DiffOp::Equal(t) => {
-                    markup.push_str(&blocks::escape_html(t.trim_end()));
+            let (text, span) = match &op {
+                diff::DiffOp::Equal(t) => (t.trim_end(), ""),
+                diff::DiffOp::Delete(t) => (t.trim_end(), "red"),
+                diff::DiffOp::Insert(t) => (t.trim_end(), "green"),
+            };
+            let count = text.chars().count();
+            if count == 0 {
+                continue;
+            }
+            if visible_chars + count > 1100 {
+                markup.push('…');
+                break;
+            }
+            visible_chars += count;
+            let escaped = blocks::escape_html(text);
+            match span {
+                "red" => markup.push_str(&format!(
+                    "<span foreground=\"#DC2626\" strikethrough=\"true\">{escaped}</span> "
+                )),
+                "green" => markup.push_str(&format!(
+                    "<span foreground=\"#15803D\">{escaped}</span> "
+                )),
+                _ => {
+                    markup.push_str(&escaped);
                     markup.push(' ');
-                }
-                diff::DiffOp::Delete(t) => {
-                    markup.push_str(&format!(
-                        "<span foreground=\"#DC2626\" strikethrough=\"true\">{}</span> ",
-                        blocks::escape_html(t.trim_end())
-                    ));
-                }
-                diff::DiffOp::Insert(t) => {
-                    markup.push_str(&format!(
-                        "<span foreground=\"#15803D\">{}</span> ",
-                        blocks::escape_html(t.trim_end())
-                    ));
                 }
             }
         }
@@ -725,8 +806,9 @@ impl App {
             0,
         );
         let diff_lbl = lbl("", "pica-acard-meta");
-        diff_lbl.set_markup(&markup.chars().take(1800).collect::<String>());
+        diff_lbl.set_markup(&markup);
         diff_lbl.set_line_wrap(true);
+        diff_lbl.set_max_width_chars(96);
         card.pack_start(&diff_lbl, false, false, 0);
         let row = Box::new(Orientation::Horizontal, 8);
         row.set_halign(Align::End);
@@ -1002,6 +1084,63 @@ impl App {
         self.open_picker(&title, items, Rc::new(move |app, id| app.add_taxonomy(kind, id)));
     }
 
+    pub fn open_status_modal(&self) {
+        let card = self.open_modal(&tr("Status wählen", "Choose status"), 380);
+        let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
+        scroll.set_max_content_height(320);
+        scroll.set_min_content_height(200);
+        scroll.set_propagate_natural_height(true);
+        let list = Box::new(Orientation::Vertical, 4);
+        list.set_margin_bottom(8);
+        let current = self.current_article().map(|a| a.status).unwrap_or_default();
+        let base: Vec<(String, String)> = crate::article::RAIL_GROUPS
+            .iter()
+            .map(|s| (s.to_string(), crate::article::rail_group_label(s, english())))
+            .collect();
+        let statuses = self.cat.borrow().statuses.clone();
+        let custom: Vec<(String, String)> = statuses
+            .iter()
+            .filter(|s| !base.iter().any(|(slug, _)| slug == &s.slug))
+            .map(|s| (s.slug.clone(), s.name.clone()))
+            .collect();
+        for (title, items) in [tr("Redaktion", "Workflow"), tr("Rubriken & Formate", "Sections & formats")].into_iter().zip([base, custom]) {
+            if items.is_empty() {
+                continue;
+            }
+            list.pack_start(&lbl(&title, "pica-group-label"), false, false, 0);
+            for (slug, name) in items {
+                let label = if slug == current {
+                    format!("✓ {name}")
+                } else {
+                    name.clone()
+                };
+                let b = gtk::Button::new();
+                b.set_focus_on_click(false);
+                let l = Label::new(Some(&label));
+                l.set_xalign(0.0);
+                b.add(&l);
+                style(&b, "pica-picker-row");
+                if slug == current {
+                    b.style_context().add_class("selected");
+                }
+                let app = self.clone();
+                b.connect_clicked(move |_| {
+                    app.close_modal();
+                    app.apply_status(&slug);
+                });
+                list.pack_start(&b, false, false, 0);
+            }
+        }
+        scroll.add(&list);
+        card.pack_start(&scroll, true, true, 0);
+        let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
+        let app = self.clone();
+        cancel.connect_clicked(move |_| app.close_modal());
+        card.pack_start(&cancel, false, false, 0);
+        card.show_all();
+    }
+
     fn open_picker(&self, title: &str, items: Vec<(i64, String)>, on_pick: Rc<dyn Fn(&App, i64)>) {
         let card = self.open_modal(title, 360);
         if items.is_empty() {
@@ -1132,26 +1271,7 @@ impl App {
                     }
                     "statuses15" => {
                         self.set_tab(0);
-                        let items: Vec<(i64, String)> = self
-                            .cat
-                            .borrow()
-                            .statuses
-                            .iter()
-                            .enumerate()
-                            .map(|(i, s)| (i as i64, s.name.clone()))
-                            .collect();
-                        self.open_picker(&tr("Status wählen", "Choose status"), items, Rc::new(|app, i| {
-                            let slug = app
-                                .cat
-                                .borrow()
-                                .statuses
-                                .get(i as usize)
-                                .map(|s| s.slug.clone())
-                                .unwrap_or_default();
-                            if !slug.is_empty() {
-                                app.apply_status(&slug);
-                            }
-                        }));
+                        self.open_status_modal();
                     }
                     _ => self.set_tab(0),
                 }

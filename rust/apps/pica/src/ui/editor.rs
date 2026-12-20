@@ -1,6 +1,6 @@
 //! Editor canvas: title, byline, block cards, inline formatting toolbar.
 
-use super::{btn, lbl, App};
+use super::{btn, lbl, text_entry, App};
 use crate::blocks::{
     self, editable, editable_text, image_fields, inline_editable, raw_inner, set_editable_text,
     set_raw_inner, parse_inline, serialize_inline, InlineFormat, InlineKind,
@@ -170,21 +170,21 @@ impl App {
             by.push_str(&category);
         }
         self.byline.set_text(&by);
-        let text = blocks::serialize_blocks(&self.blocks.borrow());
-        let words = blocks::plain_text(&crate::blocks::serialize_blocks(
-            &self.blocks.borrow(),
-        ))
-        .split_whitespace()
-        .count();
-        let minutes = (words / 200).max(1);
-        self.words_lbl.set_text(&format!(
-            "{} {} · {} {}",
-            minutes,
-            tr("Min. Lesen", "min read"),
-            words,
-            tr("Wörter", "words")
-        ));
-        let _ = text;
+        let words = blocks::word_count(&self.blocks.borrow());
+        let label = if words == 0 {
+            format!("0 {}", tr("Wörter", "words"))
+        } else if words < 200 {
+            format!("< 1 {} · {} {}", tr("Min. Lesen", "min read"), words, tr("Wörter", "words"))
+        } else {
+            format!(
+                "{} {} · {} {}",
+                words / 200,
+                tr("Min. Lesen", "min read"),
+                words,
+                tr("Wörter", "words")
+            )
+        };
+        self.words_lbl.set_text(&label);
         let editable = article.is_editable_content();
         self.title_entry.set_sensitive(editable);
         self.readonly_banner.set_visible(!editable);
@@ -196,10 +196,10 @@ impl App {
     pub fn active_toolbar(&self, index: usize) {
         self.active_block.set(index);
         for (i, tb) in self.toolbars.borrow().iter().enumerate() {
-            if i == index {
-                tb.show_all();
+            tb.set_size_request(-1, 30);
+            for child in tb.children() {
+                child.set_visible(i == index);
             }
-            tb.set_visible(i == index);
         }
         for (i, card) in self.cards.borrow().iter().enumerate() {
             let ctx = card.style_context();
@@ -252,16 +252,10 @@ impl App {
             let _ = i;
             card.show_all();
         }
-        // Toolbars start hidden until a block gets focus.
-        for tb in self.toolbars.borrow().iter() {
-            tb.set_visible(false);
-        }
         if let Some(card) = self.cards.borrow().first() {
             card.style_context().add_class("focused");
         }
-        for (i, tb) in self.toolbars.borrow().iter().enumerate() {
-            tb.set_visible(i == self.active_block.get());
-        }
+        self.active_toolbar(self.active_block.get());
     }
 
     fn build_block(
@@ -277,6 +271,7 @@ impl App {
         let toolbar = Box::new(Orientation::Horizontal, 2);
         style(&toolbar, "pica-toolbar");
         toolbar.set_halign(Align::Start);
+        toolbar.set_size_request(-1, 30);
 
         let is_editable_block = editable(block) && doc_editable;
         if block.name == "core/list" && blocks::has_real_inner_blocks(block) {
@@ -284,14 +279,9 @@ impl App {
             fn walk(blocks: &[blocks::Block], depth: usize, out: &mut Vec<String>) {
                 for b in blocks {
                     if b.is_free() {
-                        let t = blocks::plain_text(&b.inner_html);
-                        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-                        if !t.is_empty() && !t.starts_with('<') {
-                            out.push(format!("{}• {}", "    ".repeat(depth), t));
-                        }
                         continue;
                     }
-                    if b.name == "core/list-item" || b.name == "core/paragraph" {
+                    if b.name == "core/list-item" {
                         let t = blocks::plain_text(&b.inner_html);
                         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
                         if !t.is_empty() {
@@ -383,7 +373,7 @@ impl App {
             flabel.set_vexpand(true);
             frame.pack_start(&flabel, true, true, 0);
             imagebox.pack_start(&frame, false, false, 0);
-            self.attach_thumbnail(&frame, &fields.url, 150);
+            self.attach_thumbnail(&frame, &fields.url, 680, 420);
             if !fields.caption.is_empty() {
                 let cap = lbl(&fields.caption, "pica-acard-meta");
                 cap.set_line_wrap(true);
@@ -418,11 +408,13 @@ impl App {
                 let pick = btn(&tr("Bild auswählen", "Choose image"), "pica-link");
                 let app = self.clone();
                 pick.connect_clicked(move |_| app.open_media_picker(Some(index)));
-                let edit = btn(&tr("Bildnachweis ändern", "Edit credit"), "pica-link");
-                let app = self.clone();
-                edit.connect_clicked(move |_| app.open_image_dialog(Some(index)));
                 links.pack_start(&pick, false, false, 0);
-                links.pack_start(&edit, false, false, 0);
+                if !credit.is_empty() {
+                    let edit = btn(&tr("Nachweis bearbeiten", "Edit credit"), "pica-link");
+                    let app = self.clone();
+                    edit.connect_clicked(move |_| app.open_image_dialog(Some(index)));
+                    links.pack_start(&edit, false, false, 0);
+                }
             }
             imagebox.pack_start(&links, false, false, 0);
             card.pack_start(&toolbar, false, false, 0);
@@ -443,6 +435,66 @@ impl App {
                 format!("{} {height}", tr("Abstand", "Spacer"))
             };
             card.pack_start(&lbl(&text, "pica-sep"), false, false, 0);
+            return (card, None, toolbar);
+        }
+
+        if block.name == "core/list" && editable(block) && doc_editable {
+            let items = blocks::list_items(block);
+            let ordered = block.attr_bool("ordered").unwrap_or(false);
+            card.pack_start(&toolbar, false, false, 0);
+            self.fill_block_controls(&toolbar, index, None, doc_editable);
+            if items.is_empty() {
+                card.pack_start(&lbl(&tr("Leere Liste", "Empty list"), "pica-empty"), false, false, 0);
+            }
+            for (item_index, item) in items.iter().enumerate() {
+                let row = Box::new(Orientation::Horizontal, 8);
+                let marker = if ordered {
+                    format!("{}.", item_index + 1)
+                } else {
+                    "•".to_string()
+                };
+                let marker_lbl = lbl(&marker, "pica-bullet");
+                marker_lbl.set_size_request(22, -1);
+                marker_lbl.set_halign(Align::End);
+                let entry = text_entry("", "pica-entry");
+                entry.set_text(item);
+                entry.set_hexpand(true);
+                let app = self.clone();
+                entry.connect_changed(move |e| {
+                    if app.suppress.get() {
+                        return;
+                    }
+                    {
+                        let mut blocks = app.blocks.borrow_mut();
+                        if let Some(block) = blocks.get_mut(index) {
+                            let mut items = blocks::list_items(block);
+                            if item_index < items.len() {
+                                items[item_index] = e.text().to_string();
+                                blocks::set_list_items(block, &items);
+                            }
+                        }
+                    }
+                    app.commit_blocks();
+                });
+                row.pack_start(&marker_lbl, false, false, 0);
+                row.pack_start(&entry, true, true, 0);
+                card.pack_start(&row, false, false, 0);
+            }
+            let add = btn(&format!("+ {}", tr("Punkt", "Item")), "pica-link");
+            let app = self.clone();
+            add.connect_clicked(move |_| {
+                {
+                    let mut blocks = app.blocks.borrow_mut();
+                    if let Some(block) = blocks.get_mut(index) {
+                        let mut items = blocks::list_items(block);
+                        items.push(String::new());
+                        blocks::set_list_items(block, &items);
+                    }
+                }
+                app.commit_blocks();
+                app.rebuild_editor();
+            });
+            card.pack_start(&add, false, false, 0);
             return (card, None, toolbar);
         }
 
@@ -601,6 +653,10 @@ impl App {
                     toolbar.pack_start(&b, false, false, 0);
                 }
             }
+            let sep = Box::new(Orientation::Vertical, 0);
+            style(&sep, "pica-toolbar-sep");
+            sep.set_size_request(1, 18);
+            toolbar.pack_start(&sep, false, false, 0);
             let up = btn("↑", "pica-toolbar-btn");
             up.set_tooltip_text(Some("Block nach oben"));
             let app = self.clone();

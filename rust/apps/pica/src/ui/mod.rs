@@ -105,6 +105,8 @@ pub struct App {
     // right rail widgets
     pub tabs_row: Box,
     pub tab_buttons: Rc<Vec<Button>>,
+    pub tab_labels: Rc<Vec<Label>>,
+    pub tab_badges: Rc<Vec<Label>>,
     pub tab_box: Box,
     // login / offline
     pub login_site: Entry,
@@ -137,6 +139,59 @@ where
         Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
         Err(TryRecvError::Disconnected) => glib::ControlFlow::Break,
     });
+}
+
+/// HH:MM from a WordPress ISO timestamp or a local epoch-millisecond stamp.
+pub fn time_hhmm(iso: &str, epoch_ms: u64) -> String {
+    if let Some(t_pos) = iso.find('T') {
+        let rest = &iso[t_pos + 1..];
+        if rest.len() >= 5 {
+            return rest[..5].to_string();
+        }
+    }
+    let secs = (epoch_ms / 1000) as i64;
+    if secs > 0 {
+        return glib::DateTime::from_unix_local(secs)
+            .ok()
+            .and_then(|d| d.format("%H:%M").ok())
+            .map(|g| g.to_string())
+            .unwrap_or_default();
+    }
+    String::new()
+}
+
+/// Short localized date + time: "19.12., 09:41" (prefix from ISO or epoch).
+pub fn time_day_hhmm(iso: &str, epoch_ms: u64) -> String {
+    if iso.len() >= 16 && iso.as_bytes().get(4) == Some(&b'-') {
+        let year = &iso[0..4];
+        let month = &iso[5..7];
+        let day = &iso[8..10];
+        return format!("{day}.{month}.{year}, {}", &iso[11..16]);
+    }
+    let hhmm = time_hhmm("", epoch_ms);
+    if hhmm.is_empty() {
+        return String::new();
+    }
+    let secs = (epoch_ms / 1000) as i64;
+    glib::DateTime::from_unix_local(secs)
+        .ok()
+        .and_then(|d| d.format("%d.%m.%Y, ").ok())
+        .map(|g| format!("{g}{hhmm}"))
+        .unwrap_or(hhmm)
+}
+
+/// German label for a WordPress role slug.
+pub fn role_label(role: &str, english: bool) -> String {
+    match role.to_ascii_lowercase().as_str() {
+        "administrator" => if english { "Administrator" } else { "Administrator" }.into(),
+        "editor" => if english { "Editor" } else { "Redakteur" }.into(),
+        "author" => if english { "Author" } else { "Autor" }.into(),
+        "contributor" => if english { "Contributor" } else { "Mitarbeiter" }.into(),
+        "subscriber" => if english { "Subscriber" } else { "Abonnent" }.into(),
+        "pica_junior_reporter" => if english { "Junior reporter" } else { "Junior-Reporter" }.into(),
+        other if other.is_empty() => String::new(),
+        other => other.to_string(),
+    }
 }
 
 pub fn lbl(text: &str, class: &str) -> Label {
@@ -209,11 +264,7 @@ impl App {
         };
         let a = &record.article;
         let state = sync::sync_state(a);
-        let time = a
-            .last_remote_modified
-            .get(11..16)
-            .map(str::to_string)
-            .unwrap_or_default();
+        let time = time_hhmm(&a.last_remote_modified, record.last_local_save);
         let (base, tone) = match state {
             SyncState::Synced => (tr("In WordPress gespeichert", "Saved in WordPress"), "ok"),
             SyncState::PendingUpload | SyncState::LocalOnly => {
@@ -302,7 +353,14 @@ impl App {
         self.client
             .borrow()
             .user()
-            .map(|u| u.roles.join(", "))
+            .map(|u| {
+                u.roles
+                    .iter()
+                    .map(|r| role_label(r, english()))
+                    .filter(|r| !r.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
             .unwrap_or_default()
     }
 
@@ -665,21 +723,10 @@ impl App {
     }
 
     pub fn reconcile_visibility(&self) {
-        for child in self.blocks_box.children() {
-            if child.style_context().has_class("pica-toolbar") {
-                child.set_visible(false);
-            }
-        }
         self.blocks_box.show_all();
         self.left_rail.show_all();
         self.right_rail.show_all();
-        let active = self.active_block.get();
-        for (i, tb) in self.toolbars.borrow().iter().enumerate() {
-            if i == active {
-                tb.show_all();
-            }
-            tb.set_visible(i == active);
-        }
+        self.active_toolbar(self.active_block.get());
         let page = self.page.borrow().clone();
         self.stack.set_visible_child_name(&page);
         if page == "login" {
@@ -689,7 +736,7 @@ impl App {
         self.left_rail.set_visible(!focus);
         self.right_rail.set_visible(!focus);
         self.refresh_header();
-        self.refresh_tab();
+        self.set_tab(self.tab.get());
         if self.modal_open.get() {
             if let Some(w) = self.modal_holder.borrow().as_ref() {
                 w.show_all();
@@ -719,8 +766,9 @@ impl App {
 
 impl App {
     /// Loads an image (bundled demo asset in preview, HTTP fetch otherwise)
-    /// and replaces the placeholder children of `target` with the picture.
-    pub fn attach_thumbnail(&self, target: &gtk::Box, url: &str, height: i32) {
+    /// and replaces the placeholder children of `target` with the picture,
+    /// keeping the natural aspect ratio inside max_w x max_h.
+    pub fn attach_thumbnail(&self, target: &gtk::Box, url: &str, max_w: i32, max_h: i32) {
         if url.trim().is_empty() {
             return;
         }
@@ -737,9 +785,9 @@ impl App {
                     } else {
                         return None;
                     };
-                    return std::fs::read(name).ok().or_else(|| std::fs::read(
-                        format!("/tmp/pica-rust/{name}"),
-                    ).ok());
+                    return std::fs::read(name)
+                        .ok()
+                        .or_else(|| std::fs::read(format!("/tmp/pica-rust/{name}")).ok());
                 }
                 let mut resp = ureq::get(&url).call().ok()?;
                 resp.body_mut().read_to_vec().ok()
@@ -747,13 +795,17 @@ impl App {
             move |bytes| {
                 let Some(bytes) = bytes else { return };
                 let Ok(pixbuf) = finn_ui::media::load_image_bytes(&bytes) else { return };
-                let width = 680;
+                let (w, h) = (pixbuf.width().max(1), pixbuf.height().max(1));
+                let scale = (max_w as f64 / w as f64)
+                    .min(max_h as f64 / h as f64)
+                    .min(1.0);
+                let new_w = ((w as f64 * scale).round() as i32).max(1);
+                let new_h = ((h as f64 * scale).round() as i32).max(1);
                 let scaled = pixbuf
-                    .scale_simple(width, height * 2, finn_ui::gtk::gdk_pixbuf::InterpType::Bilinear)
+                    .scale_simple(new_w, new_h, finn_ui::gtk::gdk_pixbuf::InterpType::Bilinear)
                     .unwrap_or(pixbuf);
-                let cropped = finn_ui::media::clip_rounded_pixbuf(&scaled, 10.0).unwrap_or(scaled);
-                let image = gtk::Image::from_pixbuf(Some(&cropped));
-                image.set_size_request(-1, height);
+                let image = gtk::Image::from_pixbuf(Some(&scaled));
+                image.set_halign(Align::Center);
                 for child in target.children() {
                     target.remove(&child);
                 }
@@ -762,6 +814,7 @@ impl App {
             },
         );
     }
+
 }
 
 pub fn build_app(
@@ -881,12 +934,13 @@ pub fn build_app(
 
     let save_dot = lbl("", "pica-save-dot");
     save_dot.set_valign(Align::Center);
+    save_dot.set_size_request(8, 8);
     let save_col = Box::new(Orientation::Vertical, 1);
     let save_state = lbl("Kein Entwurf geöffnet", "pica-save-state");
     let save_sub = lbl("", "pica-save-sub");
     for l in [&save_state, &save_sub] {
         l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        l.set_max_width_chars(46);
+        l.set_max_width_chars(64);
     }
     save_state.set_markup("");
     save_col.pack_start(&save_state, false, false, 0);
@@ -930,7 +984,7 @@ pub fn build_app(
     content.set_size_request(700, -1);
     content.set_margin_start(20);
     content.set_margin_end(20);
-    content.set_margin_bottom(24);
+    content.set_margin_bottom(120);
     let title_entry = Entry::new();
     title_entry.set_placeholder_text(Some(&tr("Titel des Artikels", "Article title")));
     style(&title_entry, "pica-title");
@@ -951,7 +1005,8 @@ pub fn build_app(
 
     // ── right rail ─────────────────────────────────────────────────────────
     let right_rail = Box::new(Orientation::Vertical, 0);
-    right_rail.set_size_request(300, -1);
+    right_rail.set_size_request(320, -1);
+    right_rail.set_hexpand(false);
     style(&right_rail, "pica-rail-right");
 
     let controls_row = Box::new(Orientation::Horizontal, 0);
@@ -966,17 +1021,34 @@ pub fn build_app(
     right_rail.pack_start(&controls_row, false, false, 0);
 
     let tabs_row = Box::new(Orientation::Horizontal, 2);
-    tabs_row.set_margin_start(14);
-    tabs_row.set_margin_end(10);
+    tabs_row.set_margin_start(12);
+    tabs_row.set_margin_end(8);
     style(&tabs_row, "pica-tabs");
-    let mut tab_buttons = Vec::new();
-    for (i, label) in ["Beitrag", "Quellen", "Prüfen", "Notizen", "Versionen"].iter().enumerate() {
-        let b = btn(label, "pica-tab");
+    let mut tab_buttons_vec = Vec::new();
+    let mut tab_labels_vec = Vec::new();
+    let mut tab_badges_vec = Vec::new();
+    for label in ["Beitrag", "Quellen", "Prüfen", "Notizen", "Versionen"] {
+        let b = gtk::Button::new();
+        b.set_focus_on_click(false);
+        style(&b, "pica-tab");
         b.set_hexpand(true);
+        let inner = Box::new(Orientation::Horizontal, 3);
+        inner.set_halign(Align::Center);
+        let text = lbl(label, "");
+        let badge = lbl("", "pica-tab-badge");
+        badge.set_no_show_all(true);
+        badge.set_valign(Align::Center);
+        inner.pack_start(&text, false, false, 0);
+        inner.pack_start(&badge, false, false, 0);
+        b.add(&inner);
         tabs_row.pack_start(&b, true, true, 0);
-        tab_buttons.push((i, b));
+        tab_buttons_vec.push(b);
+        tab_labels_vec.push(text);
+        tab_badges_vec.push(badge);
     }
-    let tab_buttons: Rc<Vec<Button>> = Rc::new(tab_buttons.into_iter().map(|(_, b)| b).collect());
+    let tab_buttons: Rc<Vec<Button>> = Rc::new(tab_buttons_vec);
+    let tab_labels: Rc<Vec<Label>> = Rc::new(tab_labels_vec);
+    let tab_badges: Rc<Vec<Label>> = Rc::new(tab_badges_vec);
     right_rail.pack_start(&tabs_row, false, false, 0);
 
     let tab_box = Box::new(Orientation::Vertical, 5);
@@ -1065,6 +1137,8 @@ pub fn build_app(
         readonly_banner,
         tabs_row,
         tab_buttons: tab_buttons.clone(),
+        tab_labels: tab_labels.clone(),
+        tab_badges: tab_badges.clone(),
         tab_box,
         login_site,
         login_user,
@@ -1243,44 +1317,80 @@ pub fn build_app(
         });
     }
 
-    // Status dropdown menu.
+    // Status dropdown menu: workflow statuses first, rest in a second group.
     {
         let app = app.clone();
         let popover = gtk::Popover::new(Some(&app.status_btn));
-        let list = Box::new(Orientation::Vertical, 2);
-        list.show_all();
-        popover.add(&list);
+        let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
+        scroll.set_max_content_height(360);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_min_content_width(230);
+        let list = Box::new(Orientation::Vertical, 3);
+        list.set_margin_start(8);
+        list.set_margin_end(8);
+        list.set_margin_top(8);
+        list.set_margin_bottom(8);
+        scroll.add(&list);
+        scroll.show_all();
+        popover.add(&scroll);
         app.status_btn.set_popover(Some(&popover));
         let refresh = app.clone();
         let popover_ref = popover.clone();
+        let list_ref = list.clone();
         app.status_btn.connect_clicked(move |_| {
-            for child in list.children() {
-                list.remove(&child);
+            for child in list_ref.children() {
+                list_ref.remove(&child);
             }
+            let current = refresh
+                .current_article()
+                .map(|a| a.status)
+                .unwrap_or_default();
             let statuses = refresh.cat.borrow().statuses.clone();
-            let options: Vec<(String, String)> = if statuses.is_empty() {
-                crate::article::RAIL_GROUPS
-                    .iter()
-                    .map(|s| (s.to_string(), crate::article::rail_group_label(s, english())))
-                    .collect()
-            } else {
-                statuses
-                    .iter()
-                    .map(|s| (s.slug.clone(), s.name.clone()))
-                    .collect()
+            let base: Vec<(String, String)> = crate::article::RAIL_GROUPS
+                .iter()
+                .map(|s| (s.to_string(), crate::article::rail_group_label(s, english())))
+                .collect();
+            let mut add_section = |title: &str, items: &[(String, String)]| {
+                if items.is_empty() {
+                    return;
+                }
+                let head = lbl(title, "pica-group-label");
+                head.show();
+                list_ref.pack_start(&head, false, false, 0);
+                for (slug, name) in items {
+                    let label = if *slug == current {
+                        format!("✓ {name}")
+                    } else {
+                        name.clone()
+                    };
+                    let b = gtk::Button::new();
+                    b.set_focus_on_click(false);
+                    let l = Label::new(Some(&label));
+                    l.set_xalign(0.0);
+                    b.add(&l);
+                    style(&b, "pica-picker-row");
+                    if *slug == current {
+                        b.style_context().add_class("selected");
+                    }
+                    let app = refresh.clone();
+                    let pop = popover_ref.clone();
+                    let slug = slug.clone();
+                    b.connect_clicked(move |_| {
+                        pop.popdown();
+                        app.apply_status(&slug);
+                    });
+                    b.show_all();
+                    list_ref.pack_start(&b, false, false, 0);
+                }
             };
-            for (slug, name) in options {
-                let b = btn(&name, "pica-row-box");
-                let app = refresh.clone();
-                let pop = popover_ref.clone();
-                let slug = slug.clone();
-                b.connect_clicked(move |_| {
-                    pop.popdown();
-                    app.apply_status(&slug);
-                });
-                b.show();
-                list.pack_start(&b, false, false, 0);
-            }
+            let custom: Vec<(String, String)> = statuses
+                .iter()
+                .filter(|s| !base.iter().any(|(slug, _)| slug == &s.slug))
+                .map(|s| (s.slug.clone(), s.name.clone()))
+                .collect();
+            add_section(&tr("Redaktion", "Workflow"), &base);
+            add_section(&tr("Weitere Status", "More statuses"), &custom);
         });
     }
 

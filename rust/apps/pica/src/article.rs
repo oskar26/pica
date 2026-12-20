@@ -79,13 +79,20 @@ pub fn rail_group_label(slug: &str, english: bool) -> String {
         "idea" => if english { "Ideas" } else { "Ideen" }.into(),
         "draft" => if english { "In progress" } else { "In Arbeit" }.into(),
         "pending" => if english { "In review" } else { "Zur Prüfung" }.into(),
-        "approved" => if english { "Approved" } else { "Freigeben" }.into(),
+        "approved" => if english { "Approved" } else { "Freigegeben" }.into(),
         "publish" => if english { "Published" } else { "Veröffentlicht" }.into(),
         other => other.to_string(),
     }
 }
 
+/// Standard WordPress slugs always use the German workflow word; the English
+/// names the REST API returns for them ("Draft", "Pending") never leak into
+/// the UI. Catalog names are only used for custom statuses.
 pub fn status_label_in(slug: &str, catalog: &[StatusOption], english: bool) -> String {
+    let lower = slug.to_ascii_lowercase();
+    if matches!(lower.as_str(), "draft" | "pending" | "publish" | "future" | "private" | "trash" | "idea" | "approved") {
+        return status_label(&lower, english);
+    }
     if let Some(found) = catalog.iter().find(|s| s.slug == slug) {
         if !found.name.is_empty() {
             return found.name.clone();
@@ -183,7 +190,7 @@ impl Article {
 }
 
 pub fn status_label(status: &str, english: bool) -> String {
-    match status {
+    match status.to_ascii_lowercase().as_str() {
         "draft" => if english { "Draft" } else { "Entwurf" }.into(),
         "pending" => if english { "Pending review" } else { "Zur Prüfung" }.into(),
         "publish" => if english { "Published" } else { "Veröffentlicht" }.into(),
@@ -455,7 +462,8 @@ mod tests {
         }
         assert_eq!(rail_group_label("draft", false), "In Arbeit");
         let catalog = vec![StatusOption { slug: "pending".into(), name: "Wartet auf Redaktion".into() }];
-        assert_eq!(status_label_in("pending", &catalog, false), "Wartet auf Redaktion");
+        assert_eq!(status_label_in("pending", &catalog, false), "Zur Prüfung", "standard slugs stay German");
+        assert_eq!(status_label_in("custom_status", &[StatusOption { slug: "custom_status".into(), name: "Sonderstatus".into() }], false), "Sonderstatus");
         assert_eq!(status_label_in("publish", &catalog, false), "Veröffentlicht");
     }
 

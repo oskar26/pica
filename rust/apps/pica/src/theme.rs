@@ -13,8 +13,8 @@ use std::process::Command;
 fn css(pref: &preferences::Preferences) -> String {
     let dark = pref.dark;
     let accent = if dark { "#4DA3FF" } else { "#007BFF" };
-    let root_bg = if dark { "rgba(11,13,18,0.86)" } else { "rgba(251,251,253,0.86)" };
-    let rail_bg = if dark { "rgba(14,17,23,0.76)" } else { "rgba(242,244,248,0.76)" };
+    let root_bg = if dark { "rgba(11,13,18,0.96)" } else { "rgba(251,251,253,0.97)" };
+    let rail_bg = if dark { "rgba(17,21,29,0.97)" } else { "rgba(243,245,249,0.97)" };
     let ink = if dark { "#F5F7FA" } else { "#0F141A" };
     let dim = if dark { "#C3CAD8" } else { "#3D4552" };
     let mute = if dark { "#A7B0BF" } else { "#525C6B" };
@@ -34,8 +34,8 @@ fn css(pref: &preferences::Preferences) -> String {
     let danger = if dark { "#E03E42" } else { "#DC2626" };
     let scrim = if dark { "rgba(0,0,0,0.62)" } else { "rgba(15,20,26,0.46)" };
     let editor_bg = if dark { "#0B0D12" } else { "#FFFFFF" };
-    let search_bg = if dark { "rgba(255,255,255,0.10)" } else { "rgba(95,61,62,0.92)" };
-    let search_fg = if dark { ink } else { "#FBEFEF" };
+    let search_bg = if dark { "rgba(255,255,255,0.10)" } else { "rgba(255,255,255,0.95)" };
+    let search_fg = if dark { ink } else { "#0F141A" };
     format!(
         r#"
 button {{ background-image: none; text-shadow: none; }}
@@ -53,8 +53,9 @@ button.pica-new-btn label, button.pica-primary label, button.pica-submit label {
 .pica-new-btn:hover {{ background-color: shade({accent}, 0.92); }}
 .pica-search {{
     background-color: {search_bg}; background-image: none; color: {search_fg}; border: 1px solid {hair}; border-radius: 100px;
-    min-height: 32px; padding: 0 8px; font-size: 13px; box-shadow: none;
+    min-height: 32px; padding: 0 10px; font-size: 13px; box-shadow: none;
 }}
+entry.pica-search.placeholder {{ color: {mute}; }}
 entry.pica-search {{ color: {search_fg}; caret-color: {search_fg}; }}
 entry.pica-search.placeholder {{ color: alpha({search_fg}, 0.80); }}
 .pica-search-hint {{ font-size: 13px; color: alpha({search_fg}, 0.85); }}
@@ -153,14 +154,29 @@ entry.pica-search.placeholder {{ color: alpha({search_fg}, 0.80); }}
 .pica-tab {{ background: transparent; background-image: none; border: none; border-radius: 0; box-shadow: none; min-width: 0; padding: 8px 1px 10px 1px; font-size: 11px; font-weight: 500; color: {mute}; }}
 .pica-tab:hover {{ color: {ink}; }}
 .pica-tab.active {{ color: {ink}; font-weight: 600; border-bottom: 2px solid {accent}; }}
+.pica-tab-badge {{ background-color: {card_sel}; color: {accent}; border-radius: 100px; min-width: 16px; min-height: 16px; padding: 0 4px; font-size: 10px; font-weight: 700; }}
+.pica-tab-badge.zero {{ background-color: transparent; color: {mute}; }}
+.pica-group-label {{ font-size: 11px; font-weight: 600; color: {mute}; margin-top: 6px; }}
+.pica-picker-row {{ background-color: {chip_bg}; background-image: none; border: 1px solid {hair_soft}; border-radius: 8px; padding: 6px 10px; color: {ink}; font-size: 13px; box-shadow: none; }}
+.pica-picker-row:hover {{ background-color: {card_hover}; }}
+.pica-picker-row.selected {{ background-color: {card_sel}; border-color: {accent}; font-weight: 600; }}
+.pica-toolbar-sep {{ min-width: 1px; background-color: {hair}; margin: 4px 4px; }}
+scrollbar slider {{ background-color: {mute}; border-radius: 100px; min-width: 6px; min-height: 6px; opacity: 0.5; }}
+scrollbar trough {{ background: transparent; }}
 .pica-tabpane {{ padding: 6px 10px; }}
 .pica-field-label {{ font-size: 11px; font-weight: 600; color: {mute}; }}
 .pica-entry {{ background: {input_bg}; color: {ink}; border: 1px solid {hair}; border-radius: 8px; min-height: 30px; padding: 0 8px; font-size: 12px; box-shadow: none; }}
 .pica-entry:focus {{ border-color: {accent}; }}
 .pica-textarea, .pica-textarea text {{ background: {input_bg}; color: {ink}; font-size: 12px; }}
+.pica-textarea {{ border: 1px solid {hair}; border-radius: 8px; }}
+.pica-textarea:focus-within {{ border-color: {accent}; }}
+.pica-hint {{ font-size: 11px; color: {mute}; }}
 .pica-chip {{ background: {chip_bg}; border: 1px solid {hair}; border-radius: 7px; color: {ink}; font-size: 11px; font-weight: 500; min-height: 24px; padding: 0 8px; box-shadow: none; }}
 .pica-chip:hover {{ background: {card_hover}; }}
 .pica-row-box {{ background: {chip_bg}; border: 1px solid {hair_soft}; border-radius: 8px; padding: 3px 6px; }}
+.pica-status-name {{ font-size: 13px; color: {dim}; }}
+.pica-status-btn.active .pica-status-name {{ color: {ink}; font-weight: 600; }}
+.pica-media-thumb {{ background-color: {tile_on}; border-radius: 8px; min-width: 64px; min-height: 48px; }}
 .pica-note-card {{ background: {card}; border: 1px solid {hair_soft}; border-radius: 10px; padding: 8px 10px; }}
 .pica-check {{ font-size: 12px; color: {ink}; }}
 .pica-check.missing {{ color: {danger}; }}
