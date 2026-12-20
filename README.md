@@ -66,7 +66,10 @@ real Wayland session, wallpaper behind the window) with
 | ![Checklist media](docs/screenshots/pica-checklistmedia.png) | ![Statuses](docs/screenshots/pica-statuses15.png) |
 
 The reference screenshots of the old Qt app live in `docs/reference/`; each
-new screenshot has the same preview screen name.
+new screenshot has the same preview screen name. A browsable gallery is in
+`docs/gallery.html`. Live VM screenshots against the local WordPress test bed
+are `docs/screenshots/pica-live-login.png`, `pica-live-main.png` and
+`pica-live-saved.png`.
 
 ## Status of the rebuild
 

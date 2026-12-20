@@ -1,3 +1,4 @@
 /target/
 /dist/
+/legacy-qt/
 *.tmp

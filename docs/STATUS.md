@@ -53,6 +53,9 @@ Implemented in this port:
 
 ## Live test in the VM (WordPress test bed)
 
+Project location: `~/antigravity/finn-os/pica` (legacy Qt sources and the
+test bed compose file moved to `legacy-qt/`).
+
 Run with `scripts/vm-live-test.sh` against the local WordPress test bed
 (`pica-testbed`, WordPress 7.1.5 on port 8088). The finnos VM uses a passt
 user network, so the guest reaches the host through gateway 192.168.178.1;
@@ -68,6 +71,15 @@ Verified through the real UI (QMP keyboard/mouse events, screenshots in
   content through the REST API
 - Ctrl+N, typing a title and Ctrl+S created draft 6377 "VM Live Test" on
   the test bed (verified with the REST API from the host)
+
+Engine self-test inside the VM (`finn-pica --selftest-live <url> <user> <pwfile>`):
+17/17 checks passed against the live test bed: discover, sign-in, list-posts
+(13 posts), get-post, create-note, resolve-note, list-revisions,
+list-statuses (13), list-categories (5), upload-media (id 6378),
+update-media, create-draft (id 6379), find-marker, submit-review (pending),
+export docx/odt/pdf. Remember to start the test bed again with
+`docker compose --project-name pica-testbed up -d` in
+`legacy-qt/tests/wordpress` and recreate the guest proxy to the host gateway.
 
 Not covered by the live run yet: media upload, notes, revision restore,
 PublishPress statuses/series, conflict resolution and export files opened
