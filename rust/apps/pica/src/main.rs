@@ -136,7 +136,7 @@ fn main() {
 
     let preview_state = args.preview.as_deref().map(preview::build);
     let glass = GlassWindow::new("Pica", 1600, 1000, 18.0);
-    glass.set_tint_alpha(0.70);
+    glass.set_tint_alpha(0.20);
     glass.window().set_size_request(980, 620);
 
     let client = wp::WpClient::new();

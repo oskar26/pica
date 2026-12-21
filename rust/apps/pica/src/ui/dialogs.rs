@@ -45,12 +45,8 @@ pub fn build_login_page(
     card.set_vexpand(true);
     card.set_size_request(380, -1);
     style(&card, "pica-login-card");
-    let logo = lbl("P", "pica-logo");
-    logo.set_size_request(40, 40);
-    logo.set_halign(Align::Center);
-    logo.set_valign(Align::Center);
-    logo.set_xalign(0.5);
-    logo.set_justify(gtk::Justification::Center);
+    let logo = super::logo_image(44);
+    logo.set_size_request(44, 44);
     card.pack_start(&logo, false, false, 0);
     let title = lbl(&tr("Bei deiner Redaktion anmelden", "Sign in to your newsroom"), "pica-login-title");
     title.set_halign(Align::Center);

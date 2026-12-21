@@ -28,8 +28,11 @@ guest and captures the window with `virsh screenshot`.
 Implemented in this port:
 
 - shell: 1600x1000 glass window, 220 px left rail, white editor canvas with
-  centred 700 px measure, 300 px right rail with five tabs and a required
-  counter on Prüfen; Fokus mode hides both rails
+  centred 700 px measure, 300 px right rail with two-row tabs and a required
+  counter on Prüfen; translucent blurred rails over the glass background;
+  Fokus mode hides both rails
+- branding: blue bird/document logo with transparent background in the left
+  rail, login card and app icon (pica.svg)
 - left rail: site tile/name/host, blue new-article button, dark search,
   five status groups with counts, article cards with badge, account footer
 - header: save dot with state and time, site/user line, status dropdown,

@@ -77,7 +77,7 @@ pub struct App {
     pub right_rail: Box,
     pub editor_col: Box,
     // left rail widgets
-    pub logo_lbl: Label,
+    pub logo_lbl: gtk::Image,
     pub site_lbl: Label,
     pub host_lbl: Label,
     pub new_btn: Button,
@@ -240,6 +240,44 @@ pub fn text_entry(placeholder: &str, class: &str) -> Entry {
     e
 }
 
+/// The Pica app icon with transparent background, scaled to `size` px.
+pub fn logo_image(size: i32) -> gtk::Image {
+    let bytes = include_bytes!("../../../../../assets/icons/pica-logo.png");
+    if let Ok(pb) = finn_ui::media::load_image_bytes(bytes) {
+        let scaled = pb
+            .scale_simple(size, size, finn_ui::gtk::gdk_pixbuf::InterpType::Bilinear)
+            .unwrap_or(pb);
+        let img = gtk::Image::from_pixbuf(Some(&scaled));
+        img.set_halign(Align::Center);
+        img.set_valign(Align::Center);
+        return img;
+    }
+    let img = gtk::Image::from_icon_name(Some("image-x-generic"), gtk::IconSize::LargeToolbar);
+    img.set_size_request(size, size);
+    img
+}
+
+/// Small monochrome lock glyph for read-only article rows.
+pub fn lock_icon() -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_size_request(10, 12);
+    area.set_halign(Align::Center);
+    area.set_valign(Align::Center);
+    area.set_can_focus(false);
+    area.connect_draw(|_, cr| {
+        cr.set_source_rgba(0.32, 0.36, 0.42, 0.85);
+        cr.set_line_width(1.3);
+        // shackle
+        cr.arc(5.0, 4.5, 2.6, std::f64::consts::PI, 2.0 * std::f64::consts::PI);
+        cr.stroke();
+        // body
+        cr.rectangle(1.5, 5.0, 7.0, 6.0);
+        cr.fill();
+        glib::Propagation::Proceed
+    });
+    area
+}
+
 /// TextView wrapped in an overlay whose muted placeholder is visible only
 /// while the buffer is empty.
 pub fn text_area_with_placeholder(
@@ -247,7 +285,7 @@ pub fn text_area_with_placeholder(
     class: &str,
     width: i32,
     height: i32,
-) -> (Overlay, TextView) {
+) -> (Box, TextView) {
     let view = TextView::new();
     view.set_wrap_mode(gtk::WrapMode::WordChar);
     view.set_left_margin(2);
@@ -257,28 +295,39 @@ pub fn text_area_with_placeholder(
     view.set_size_request(width, height);
     style(&view, class);
     let overlay = Overlay::new();
+    overlay.set_hexpand(true);
+    view.set_hexpand(true);
     overlay.add(&view);
+    let boxed = Box::new(Orientation::Vertical, 0);
+    boxed.set_hexpand(true);
     if class == "pica-textarea" {
-        style(&overlay, "pica-textarea-box");
+        style(&boxed, "pica-textarea-box");
         style(&view, "pica-textarea-inner");
     }
+    boxed.pack_start(&overlay, true, true, 0);
     let hint = lbl(placeholder, "pica-hint");
     hint.set_halign(Align::Start);
     hint.set_valign(Align::Start);
     hint.set_margin_start(8);
     hint.set_margin_top(7);
     hint.set_can_focus(false);
+    hint.set_no_show_all(true);
     overlay.add_overlay(&hint);
     overlay.set_overlay_pass_through(&hint, true);
     if let Some(buffer) = view.buffer() {
         let hint_clone = hint.clone();
+        let initial = {
+            let (s, e) = buffer.bounds();
+            buffer.text(&s, &e, false).map(|g| g.to_string()).unwrap_or_default()
+        };
+        hint.set_visible(initial.is_empty());
         buffer.connect_changed(move |b| {
             let (s, e) = b.bounds();
             let text = b.text(&s, &e, false).map(|g| g.to_string()).unwrap_or_default();
             hint_clone.set_visible(text.is_empty());
         });
     }
-    (overlay, view)
+    (boxed, view)
 }
 
 impl App {
@@ -810,14 +859,6 @@ impl App {
         if let Some(t) = self.toast_holder.borrow().as_ref() {
             t.show_all();
         }
-        if std::env::var_os("PICA_DEBUG").is_some() {
-            let (min_w, nat_w) = self.right_rail.preferred_width();
-            eprintln!("pica debug: right_rail min={min_w} nat={nat_w}");
-            for child in self.right_rail.children() {
-                let (a, b) = child.preferred_width();
-                eprintln!("  child {:?} min={a} nat={b}", child.type_().name());
-            }
-        }
     }
 
     /// Called by dialogs after they closed (for example to refresh the tab).
@@ -957,16 +998,17 @@ pub fn build_app(
 
     let left_rail = Box::new(Orientation::Vertical, 10);
     left_rail.set_size_request(220, -1);
+    left_rail.set_hexpand(false);
+    left_rail.set_hexpand_set(true);
+    left_rail.set_halign(Align::Fill);
     style(&left_rail, "pica-rail-left");
 
     let top_row = Box::new(Orientation::Horizontal, 8);
     top_row.set_margin_start(12);
     top_row.set_margin_end(12);
     top_row.set_margin_top(16);
-    let logo_lbl = lbl("D", "pica-logo");
+    let logo_lbl = logo_image(34);
     logo_lbl.set_size_request(34, 34);
-    logo_lbl.set_halign(Align::Center);
-    logo_lbl.set_valign(Align::Center);
     let site_col = Box::new(Orientation::Vertical, 0);
     let site_lbl = lbl("Deine Zeitung", "pica-site-name");
     let host_lbl = lbl("deine-zeitung.de", "pica-site-host");
@@ -985,11 +1027,31 @@ pub fn build_app(
     let search = Entry::new();
     let search_hint = tr("Artikel suchen", "Search articles");
     search.set_text(&search_hint);
-    search.set_margin_start(12);
-    search.set_margin_end(12);
     style(&search, "pica-search");
     style(&search, "placeholder");
-    left_rail.pack_start(&search, false, false, 0);
+    let search_wrap = Overlay::new();
+    search_wrap.set_margin_start(12);
+    search_wrap.set_margin_end(12);
+    search_wrap.add(&search);
+    let search_icon = gtk::DrawingArea::new();
+    search_icon.set_size_request(14, 14);
+    search_icon.set_halign(Align::Start);
+    search_icon.set_valign(Align::Center);
+    search_icon.set_margin_start(10);
+    search_icon.set_can_focus(false);
+    search_icon.connect_draw(|_, cr| {
+        cr.set_source_rgba(0.95, 0.90, 0.89, 0.72);
+        cr.set_line_width(1.5);
+        cr.arc(6.0, 6.0, 4.0, 0.0, std::f64::consts::TAU);
+        cr.stroke();
+        cr.move_to(9.0, 9.0);
+        cr.line_to(13.0, 13.0);
+        cr.stroke();
+        glib::Propagation::Proceed
+    });
+    search_wrap.add_overlay(&search_icon);
+    search_wrap.set_overlay_pass_through(&search_icon, true);
+    left_rail.pack_start(&search_wrap, false, false, 0);
 
     let status_title = lbl(&tr("Status", "Status"), "pica-section-label");
     status_title.set_margin_start(16);
@@ -998,6 +1060,7 @@ pub fn build_app(
     status_box.set_margin_start(8);
     status_box.set_margin_end(8);
     let status_scroll = scrolled_v(&status_box);
+    style(&status_scroll, "pica-scroll-plain");
     status_scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
     status_scroll.set_propagate_natural_height(true);
     status_scroll.set_max_content_height(210);
@@ -1008,19 +1071,25 @@ pub fn build_app(
     article_list.set_activate_on_single_click(true);
     style(&article_list, "pica-article-list");
     let list_wrap = Box::new(Orientation::Vertical, 0);
-    list_wrap.set_margin_start(10);
-    list_wrap.set_margin_end(10);
+    list_wrap.set_margin_start(12);
+    list_wrap.set_margin_end(12);
     list_wrap.pack_start(&article_list, true, true, 0);
     let list_scroll = scrolled_v(&list_wrap);
+    style(&list_scroll, "pica-scroll-plain");
     list_scroll.set_vexpand(true);
     left_rail.pack_start(&list_scroll, true, true, 0);
 
-    let account = Box::new(Orientation::Horizontal, 8);
+    let account = Box::new(Orientation::Vertical, 6);
     account.set_margin_start(12);
     account.set_margin_end(12);
     account.set_margin_bottom(12);
     account.set_margin_top(4);
     style(&account, "pica-account");
+    let acc_div = Box::new(Orientation::Vertical, 0);
+    style(&acc_div, "pica-hairline");
+    account.pack_start(&acc_div, false, false, 0);
+    let acc_row = Box::new(Orientation::Horizontal, 8);
+    acc_row.set_size_request(-1, 30);
     let avatar_lbl = lbl("NE", "pica-avatar");
     avatar_lbl.set_halign(Align::Center);
     avatar_lbl.set_valign(Align::Center);
@@ -1029,15 +1098,19 @@ pub fn build_app(
     let account_role = lbl("Autor", "pica-account-role");
     acc_col.pack_start(&account_name, false, false, 0);
     acc_col.pack_start(&account_role, false, false, 0);
+    acc_row.pack_start(&avatar_lbl, false, false, 0);
+    acc_row.pack_start(&acc_col, true, true, 0);
+    account.pack_start(&acc_row, false, false, 0);
     let signout_btn = btn(&tr("Abmelden", "Sign out"), "pica-link");
-    account.pack_start(&avatar_lbl, false, false, 0);
-    account.pack_start(&acc_col, true, true, 0);
-    account.pack_end(&signout_btn, false, false, 0);
+    style(&signout_btn, "muted");
+    signout_btn.set_halign(Align::Start);
+    account.pack_start(&signout_btn, false, false, 0);
     left_rail.pack_end(&account, false, false, 0);
 
     // ── editor column ──────────────────────────────────────────────────────
     let editor_col = Box::new(Orientation::Vertical, 0);
     editor_col.set_hexpand(true);
+    editor_col.set_hexpand_set(true);
     editor_col.set_vexpand(true);
     style(&editor_col, "pica-editor-pane");
 
@@ -1125,15 +1198,17 @@ pub fn build_app(
 
     // ── right rail ─────────────────────────────────────────────────────────
     let right_rail = Box::new(Orientation::Vertical, 0);
-    right_rail.set_size_request(320, -1);
+    right_rail.set_size_request(300, -1);
     right_rail.set_hexpand(false);
+    right_rail.set_hexpand_set(true);
+    right_rail.set_halign(Align::Fill);
     style(&right_rail, "pica-rail-right");
 
     let controls_row = Box::new(Orientation::Horizontal, 0);
     controls_row.set_margin_start(12);
     controls_row.set_margin_end(10);
     controls_row.set_margin_top(8);
-    controls_row.set_margin_bottom(4);
+    controls_row.set_margin_bottom(0);
     controls_row.pack_start(&Box::new(Orientation::Horizontal, 0), true, true, 0);
     let controls = WindowControlsPill::new(&win);
     controls_row.pack_end(controls.widget(), false, false, 0);
@@ -1141,8 +1216,8 @@ pub fn build_app(
     right_rail.pack_start(&controls_row, false, false, 0);
 
     let tabs_col = Box::new(Orientation::Vertical, 0);
-    tabs_col.set_margin_start(0);
-    tabs_col.set_margin_end(0);
+    tabs_col.set_margin_start(12);
+    tabs_col.set_margin_end(12);
     style(&tabs_col, "pica-tabs");
     let mut tab_buttons_vec = Vec::new();
     let mut tab_labels_vec = Vec::new();
@@ -1157,16 +1232,24 @@ pub fn build_app(
             style(&b, "pica-tab");
             b.set_hexpand(true);
             b.set_size_request(-1, 36);
+            let stack_inner = Box::new(Orientation::Vertical, 0);
+            stack_inner.set_halign(Align::Center);
+            stack_inner.set_valign(Align::Center);
             let inner = Box::new(Orientation::Horizontal, 4);
             inner.set_halign(Align::Center);
-            inner.set_valign(Align::Center);
             let text = lbl(tab_names[idx], "");
             let badge = lbl("", "pica-tab-badge");
             badge.set_no_show_all(true);
             badge.set_valign(Align::Center);
             inner.pack_start(&text, false, false, 0);
             inner.pack_start(&badge, false, false, 0);
-            b.add(&inner);
+            stack_inner.pack_start(&inner, false, false, 0);
+            let underline = Box::new(Orientation::Vertical, 0);
+            style(&underline, "pica-tab-underline");
+            underline.set_size_request(if row_idx == 0 { 52 } else { 76 }, 2);
+            underline.set_halign(Align::Center);
+            stack_inner.pack_start(&underline, false, false, 0);
+            b.add(&stack_inner);
             row.pack_start(&b, true, true, 0);
             tab_buttons_vec.push(b);
             tab_labels_vec.push(text);
@@ -1178,19 +1261,21 @@ pub fn build_app(
     let tab_labels: Rc<Vec<Label>> = Rc::new(tab_labels_vec);
     let tab_badges: Rc<Vec<Label>> = Rc::new(tab_badges_vec);
     right_rail.pack_start(&tabs_col, false, false, 0);
+    let tabs_div = Box::new(Orientation::Vertical, 0);
+    style(&tabs_div, "pica-rail-divider");
+    right_rail.pack_start(&tabs_div, false, false, 0);
 
-    let tab_box = Box::new(Orientation::Vertical, 7);
+    let tab_box = Box::new(Orientation::Vertical, 14);
     style(&tab_box, "pica-tabpane");
     let tab_scroll = scrolled_v(&tab_box);
+    style(&tab_scroll, "pica-scroll-plain");
     tab_scroll.set_vexpand(true);
-    tab_scroll.set_max_content_width(280);
-    tab_scroll.set_propagate_natural_width(true);
-    tab_scroll.set_size_request(300, -1);
+    tab_scroll.set_overlay_scrolling(true);
     right_rail.pack_start(&tab_scroll, true, true, 0);
 
-    app_root.pack_start(&left_rail, false, false, 0);
+    app_root.pack_start(&left_rail, false, true, 0);
     app_root.pack_start(&editor_col, true, true, 0);
-    app_root.pack_start(&right_rail, false, false, 0);
+    app_root.pack_start(&right_rail, false, true, 0);
     stack.add_named(&app_root, "main");
 
     // ── login page ─────────────────────────────────────────────────────────

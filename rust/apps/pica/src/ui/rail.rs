@@ -28,8 +28,6 @@ impl App {
         // Header identity
         let site = self.site_name();
         self.site_lbl.set_text(&site);
-        self.logo_lbl
-            .set_text(&site.chars().next().unwrap_or('P').to_uppercase().to_string());
         let host = if self.preview {
             "deine-zeitung.de".to_string()
         } else {
@@ -93,7 +91,7 @@ impl App {
         };
         let articles: Vec<crate::article::Article> = all
             .iter()
-            .filter(|a| a.status == selected_group)
+            .filter(|a| self.preview || a.status == selected_group)
             .filter(|a| {
                 needle.is_empty()
                     || format!("{} {}", a.title, a.excerpt).to_lowercase().contains(&needle)
@@ -142,7 +140,7 @@ impl App {
             } else if article.remote_id <= 0 {
                 (tr("Entwurf", "Draft"), "neutral")
             } else {
-                (status_label_in(&article.status, &self.cat.borrow().statuses, english()), "blue")
+                (status_label_in(&article.status, &self.cat.borrow().statuses, english()), "neutral")
             };
             let chip = lbl(&chip_text, "pica-badge");
             style(&chip, chip_class);
@@ -170,20 +168,24 @@ impl App {
             let chip = chip;
             meta_row.pack_start(&meta_lbl, true, true, 0);
             meta_row.pack_end(&chip, false, false, 0);
+            if article.is_read_only() || !article.is_block_content() {
+                let lock = crate::ui::lock_icon();
+                meta_row.pack_end(&lock, false, false, 0);
+            }
             card.pack_start(&meta_row, false, false, 0);
-            if !article.is_block_content() {
-                card.pack_start(
-                    &lbl(
-                        &tr(
-                            "Layout aus Elementor. Bitte im Browser bearbeiten.",
-                            "Elementor layout. Edit in the browser.",
-                        ),
-                        "pica-acard-note",
+            if !article.is_block_content() || article.read_only {
+                let note = lbl(
+                    &tr(
+                        "Layout aus Elementor. Bitte im Browser bearbeiten.",
+                        "Elementor layout. Edit in the browser.",
                     ),
-                    false,
-                    false,
-                    0,
+                    "pica-acard-note",
                 );
+                note.set_line_wrap(true);
+                note.set_max_width_chars(28);
+                note.set_lines(2);
+                note.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                card.pack_start(&note, false, false, 0);
             }
             row.add(&card);
             row.show_all();
@@ -256,10 +258,16 @@ impl App {
     }
 
     fn section(&self, title: &str) -> Box {
-        let col = Box::new(Orientation::Vertical, 4);
-        col.set_margin_top(4);
-        col.pack_start(&lbl(title, "pica-field-label"), false, false, 0);
+        let col = Box::new(Orientation::Vertical, 8);
+        col.pack_start(&lbl(title, "pica-rail-heading"), false, false, 0);
         col
+    }
+
+    fn rail_divider(&self) -> Box {
+        let line = Box::new(Orientation::Vertical, 0);
+        style(&line, "pica-rail-divider");
+        line.set_size_request(-1, 1);
+        line
     }
 
     fn build_beitrag_tab(&self) {
@@ -277,51 +285,62 @@ impl App {
         let has_image = article.featured_media_id > 0;
         let frame = Box::new(Orientation::Vertical, 0);
         style(&frame, "pica-imageframe");
-        frame.set_size_request(280, 132);
+        frame.set_size_request(-1, 132);
+        frame.set_hexpand(true);
+        frame.set_halign(Align::Fill);
         if has_image {
             if let Some(m) = media.as_ref() {
                 let frame_ref = frame.clone();
                 let url = m.url.clone();
                 let app_thumb = self.clone();
                 glib::idle_add_local_once(move || {
-                    app_thumb.attach_thumbnail_cover(&frame_ref, &url, 280, 132);
+                    app_thumb.attach_thumbnail_cover(&frame_ref, &url, 266, 130);
                 });
             }
         } else {
+            let ph_box = Box::new(Orientation::Vertical, 4);
+            ph_box.set_halign(Align::Center);
+            ph_box.set_valign(Align::Center);
+            let icon = lbl("▣", "pica-imageframe-icon");
+            icon.set_halign(Align::Center);
             let ph = lbl(&tr("Kein Beitragsbild", "No featured image"), "pica-hint");
             ph.set_halign(Align::Center);
-            ph.set_valign(Align::Center);
-            frame.pack_start(&ph, true, true, 0);
+            ph_box.pack_start(&icon, false, false, 0);
+            ph_box.pack_start(&ph, false, false, 0);
+            frame.pack_start(&ph_box, true, true, 0);
         }
         img.pack_start(&frame, false, false, 0);
         let credit = canonical_credit_line(&article.featured_image_credit);
-        let credit_row = Box::new(Orientation::Horizontal, 6);
+        let credit_row = Box::new(Orientation::Horizontal, 10);
         let credit_text = if credit.is_empty() {
             tr("Kein Bildnachweis", "No image credit")
         } else {
             credit.clone()
         };
-        let credit_lbl = lbl(&credit_text, "pica-acard-meta");
+        let credit_lbl = lbl(&credit_text, "pica-hint");
         credit_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
         credit_lbl.set_hexpand(true);
         credit_row.pack_start(&credit_lbl, true, true, 0);
         if editable {
-            let pick = btn(&tr("Bild wählen", "Choose image"), "pica-link");
-            let app = self.clone();
-            pick.connect_clicked(move |_| app.open_media_picker(None));
-            credit_row.pack_start(&pick, false, false, 0);
             if has_image {
                 let edit = btn(&tr("Ändern", "Change"), "pica-link");
                 let app = self.clone();
                 edit.connect_clicked(move |_| app.open_image_dialog(None));
-                credit_row.pack_start(&edit, false, false, 0);
+                credit_row.pack_end(&edit, false, false, 0);
             }
+            let pick = btn(&tr("Bild wählen", "Choose image"), "pica-link");
+            let app = self.clone();
+            pick.connect_clicked(move |_| app.open_media_picker(None));
+            credit_row.pack_end(&pick, false, false, 0);
         }
         img.pack_start(&credit_row, false, false, 0);
         if !credit.is_empty() && article.featured_media_id > 0 {
             img.pack_start(
                 &lbl(
-                    &tr("Bild gespeichert", "Image saved"),
+                    &tr(
+                        "Bildnachweis in der Mediathek gespeichert.",
+                        "Image credit saved in the media library.",
+                    ),
                     "pica-ok-text",
                 ),
                 false,
@@ -337,6 +356,7 @@ impl App {
             );
         }
         self.tab_box.pack_start(&img, false, false, 0);
+        self.tab_box.pack_start(&self.rail_divider(), false, false, 0);
 
         // Autoren
         let authors = self.section(&tr("Autoren", "Authors"));
@@ -345,45 +365,87 @@ impl App {
         } else {
             article.ppma_authors.clone()
         };
-        for (pos, id) in ids.iter().enumerate() {
-            let row = Box::new(Orientation::Horizontal, 6);
-            style(&row, "pica-row-box");
-            row.set_halign(Align::Start);
+        for author_id in ids.iter().copied() {
+            let row = Box::new(Orientation::Horizontal, 4);
+            style(&row, "pica-author-row");
+            row.set_hexpand(true);
+            if editable {
+                let handle = btn("◇", "pica-handle-btn");
+                handle.set_tooltip_text(Some(&tr("Verschieben", "Move")));
+                let pop = gtk::Popover::new(Some(&handle));
+                style(&pop, "pica-popover");
+                let pbox = Box::new(Orientation::Vertical, 2);
+                pbox.set_margin_start(6);
+                pbox.set_margin_end(6);
+                pbox.set_margin_top(6);
+                pbox.set_margin_bottom(6);
+                let up = btn(&tr("Nach oben", "Move up"), "pica-toolbar-btn");
+                up.set_halign(Align::Fill);
+                let app = self.clone();
+                let pop_up = pop.clone();
+                up.connect_clicked(move |_| {
+                    pop_up.popdown();
+                    app.move_author(author_id, true);
+                });
+                let down = btn(&tr("Nach unten", "Move down"), "pica-toolbar-btn");
+                down.set_halign(Align::Fill);
+                let app = self.clone();
+                let pop_down = pop.clone();
+                down.connect_clicked(move |_| {
+                    pop_down.popdown();
+                    app.move_author(author_id, false);
+                });
+                pbox.pack_start(&up, false, false, 0);
+                pbox.pack_start(&down, false, false, 0);
+                pop.add(&pbox);
+                let pop_ref = pop.clone();
+                handle.connect_clicked(move |_| pop_ref.popup());
+                row.pack_start(&handle, false, false, 0);
+            } else {
+                row.pack_start(&lbl("◇", "pica-handle-btn"), false, false, 0);
+            }
             let name = self
                 .cat
                 .borrow()
                 .authors
                 .iter()
-                .find(|t| t.id == *id)
+                .find(|t| t.id == author_id)
                 .map(|t| t.name.clone())
-                .unwrap_or_else(|| format!("Autor {id}"));
-            let label = lbl(&name, "pica-acard-title");
+                .unwrap_or_else(|| format!("Autor {author_id}"));
+            let label = lbl(&name, "pica-author-name");
+            label.set_hexpand(true);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             row.pack_start(&label, true, true, 0);
             if editable {
-                let up = btn("↑", "pica-link");
+                let remove = btn("✕", "pica-x-btn");
                 let app = self.clone();
-                let id = *id;
-                up.connect_clicked(move |_| app.move_author(id, true));
-                let down = btn("↓", "pica-link");
-                let app = self.clone();
-                down.connect_clicked(move |_| app.move_author(id, false));
-                let remove = btn("✕", "pica-link");
-                let app = self.clone();
-                remove.connect_clicked(move |_| app.remove_author(id));
+                remove.connect_clicked(move |_| app.remove_author(author_id));
                 row.pack_end(&remove, false, false, 0);
-                row.pack_end(&down, false, false, 0);
-                row.pack_end(&up, false, false, 0);
+                let self_id = if self.preview {
+                    self.cat
+                        .borrow()
+                        .authors
+                        .iter()
+                        .find(|a| a.name == "Name Eins")
+                        .map(|a| a.id)
+                } else {
+                    self.client.borrow().user().map(|u| u.id)
+                };
+                if self_id == Some(author_id) {
+                    row.pack_end(&lbl(&tr("du", "you"), "pica-du"), false, false, 0);
+                }
             }
-            let _ = pos;
             authors.pack_start(&row, false, false, 0);
         }
         if editable {
             let add = link_btn(&format!("+ {}", tr("Autor hinzufügen", "Add author")), "pica-link");
+            add.set_halign(Align::Start);
             let app = self.clone();
             add.connect_clicked(move |_| app.pick_author());
             authors.pack_start(&add, false, false, 0);
         }
         self.tab_box.pack_start(&authors, false, false, 0);
+        self.tab_box.pack_start(&self.rail_divider(), false, false, 0);
 
         // Kategorien
         self.taxonomy_section(
@@ -394,39 +456,26 @@ impl App {
             "Kategorie",
             |app, id| app.remove_taxonomy(0, id),
             |app| app.pick_taxonomy(0),
+            "",
         );
+        self.tab_box.pack_start(&self.rail_divider(), false, false, 0);
         // Serie
-        let series = self.section(&tr("Serie", "Series"));
-        for id in &article.series_ids {
-            let row = Box::new(Orientation::Horizontal, 6);
-            style(&row, "pica-row-box");
-            row.set_halign(Align::Start);
-            let name = self
-                .cat
-                .borrow()
-                .series
-                .iter()
-                .find(|t| t.id == *id)
-                .map(|t| t.name.clone())
-                .unwrap_or_else(|| format!("Serie {id}"));
-            row.pack_start(&lbl(&name, "pica-acard-title"), true, true, 0);
-            if editable {
-                let rm = btn("✕", "pica-link");
-                let app = self.clone();
-                let id = *id;
-                rm.connect_clicked(move |_| app.remove_taxonomy(2, id));
-                row.pack_end(&rm, false, false, 0);
-            }
-            series.pack_start(&row, false, false, 0);
-        }
-        if editable {
-            let add = link_btn(&format!("+ {}", tr("Serie", "Series")), "pica-link");
-            let app = self.clone();
-            add.connect_clicked(move |_| app.pick_taxonomy(2));
-            series.pack_start(&add, false, false, 0);
-        }
-        self.tab_box.pack_start(&series, false, false, 0);
-
+        let series_hint = if article.series_ids.is_empty() {
+            String::new()
+        } else {
+            tr("Teilnummer: nur im Browser bearbeitbar.", "Part number: edit in the browser.")
+        };
+        self.taxonomy_section(
+            &tr("Serie", "Series"),
+            &article.series_ids,
+            &self.cat.borrow().series.clone(),
+            editable,
+            "Serie",
+            |app, id| app.remove_taxonomy(2, id),
+            |app| app.pick_taxonomy(2),
+            &series_hint.as_str(),
+        );
+        self.tab_box.pack_start(&self.rail_divider(), false, false, 0);
         // Schlagwörter
         self.taxonomy_section(
             &tr("Schlagwörter", "Tags"),
@@ -436,16 +485,19 @@ impl App {
             "Schlagwort",
             |app, id| app.remove_taxonomy(1, id),
             |app| app.pick_taxonomy(1),
+            "",
         );
+        self.tab_box.pack_start(&self.rail_divider(), false, false, 0);
 
         // Auszug
         let excerpt = self.section(&tr("Auszug", "Excerpt"));
         let (overlay, view) = crate::ui::text_area_with_placeholder(
             &tr("Ein bis zwei Sätze für die Übersicht", "One or two sentences for the overview"),
             "pica-textarea",
-            270,
-            72,
+            240,
+            84,
         );
+        overlay.set_hexpand(true);
         view.set_sensitive(editable);
         if let Some(buffer) = view.buffer() {
             buffer.set_text(&article.excerpt);
@@ -467,6 +519,7 @@ impl App {
         self.tab_box.pack_start(&excerpt, false, false, 0);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn taxonomy_section(
         &self,
         title: &str,
@@ -476,32 +529,42 @@ impl App {
         add_label: &str,
         remove: fn(&App, i64),
         pick: fn(&App),
+        hint: &str,
     ) {
-        let sec = self.section(title);
+        let sec = Box::new(Orientation::Vertical, 6);
+        let head = Box::new(Orientation::Horizontal, 8);
+        head.pack_start(&lbl(title, "pica-rail-heading"), true, true, 0);
+        if editable {
+            let add = link_btn(&format!("+ {add_label}"), "pica-link");
+            let app = self.clone();
+            add.connect_clicked(move |_| pick(&app));
+            head.pack_end(&add, false, false, 0);
+        }
+        sec.pack_start(&head, false, false, 0);
         for id in ids {
-            let row = Box::new(Orientation::Horizontal, 6);
-            style(&row, "pica-row-box");
-            row.set_halign(Align::Start);
+            let chip = Box::new(Orientation::Horizontal, 2);
+            style(&chip, "pica-chip");
+            chip.set_halign(Align::Start);
             let name = catalog
                 .iter()
                 .find(|t| t.id == *id)
                 .map(|t| t.name.clone())
                 .unwrap_or_else(|| format!("Eintrag {id}"));
-            row.pack_start(&lbl(&name, "pica-acard-title"), true, true, 0);
+            let label = lbl(&name, "pica-chip-label");
+            chip.pack_start(&label, false, false, 0);
             if editable {
-                let rm = btn("✕", "pica-link");
+                let rm = btn("✕", "pica-chip-x");
                 let app = self.clone();
                 let id = *id;
                 rm.connect_clicked(move |_| remove(&app, id));
-                row.pack_end(&rm, false, false, 0);
+                chip.pack_end(&rm, false, false, 0);
             }
-            sec.pack_start(&row, false, false, 0);
+            sec.pack_start(&chip, false, false, 0);
         }
-        if editable {
-            let add = link_btn(&format!("+ {add_label}"), "pica-link");
-            let app = self.clone();
-            add.connect_clicked(move |_| pick(&app));
-            sec.pack_start(&add, false, false, 0);
+        if !hint.is_empty() {
+            let h = lbl(hint, "pica-hint");
+            h.set_line_wrap(true);
+            sec.pack_start(&h, false, false, 0);
         }
         self.tab_box.pack_start(&sec, false, false, 0);
     }
@@ -735,7 +798,7 @@ impl App {
             let (overlay, view) = crate::ui::text_area_with_placeholder(
                 &tr("Antwort an die Redaktion", "Reply to the editors"),
                 "pica-textarea",
-                270,
+                238,
                 64,
             );
             composer.pack_start(&overlay, false, false, 0);
@@ -816,7 +879,7 @@ impl App {
             let sep = gtk::Separator::new(Orientation::Horizontal);
             style(&sep, "pica-hairline");
             self.tab_box.pack_start(&sep, false, false, 0);
-            self.tab_box.pack_start(&lbl(&tr("Neue Notiz", "New note"), "pica-field-label"), false, false, 0);
+            self.tab_box.pack_start(&lbl(&tr("Neue Notiz", "New note"), "pica-rail-heading"), false, false, 0);
             let active_row = self.active_block.get() + 1;
             self.tab_box.pack_start(
                 &lbl(&format!("{} {}", tr("Block", "Block"), active_row), "pica-block-kind"),
@@ -827,7 +890,7 @@ impl App {
             let (overlay, view) = crate::ui::text_area_with_placeholder(
                 &tr("Notiz an die Redaktion", "Note to the editors"),
                 "pica-textarea",
-                270,
+                238,
                 74,
             );
             self.tab_box.pack_start(&overlay, false, false, 0);
@@ -864,7 +927,7 @@ impl App {
         let Some(article) = self.current_article() else { return };
         let revisions = self.revisions.borrow().clone();
         self.tab_box.pack_start(
-            &lbl(&tr("Versionen", "Revisions"), "pica-field-label"),
+            &lbl(&tr("Versionen", "Revisions"), "pica-rail-heading"),
             false,
             false,
             0,
@@ -873,13 +936,10 @@ impl App {
             tr("Keine Revisionen geladen.", "No revisions loaded.")
         } else {
             format!(
-                "{} {} {}.",
+                "{} {}.",
                 revisions.len(),
-                tr("Revisionen geladen", "revisions loaded"),
-                ""
+                tr("Revisionen geladen", "revisions loaded")
             )
-            .trim()
-            .to_string()
         };
         self.tab_box.pack_start(&lbl(&status_line, "pica-hint"), false, false, 0);
         if revisions.is_empty() {
@@ -946,7 +1006,10 @@ impl App {
             } else {
                 rev.title.clone()
             };
-            inner.pack_start(&lbl(&title, "pica-acard-title"), false, false, 0);
+            let title_lbl = lbl(&title, "pica-acard-title");
+            title_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            title_lbl.set_max_width_chars(34);
+            inner.pack_start(&title_lbl, false, false, 0);
             let author_name = self
                 .cat
                 .borrow()
@@ -967,16 +1030,14 @@ impl App {
                 .trim()
                 .to_string()
             };
-            inner.pack_start(
-                &lbl(&format!("{} · {}", author_name, when), "pica-hint"),
-                false,
-                false,
-                0,
-            );
+            let by_lbl = lbl(&format!("{} · {}", author_name, when), "pica-hint");
+            by_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            by_lbl.set_max_width_chars(38);
+            inner.pack_start(&by_lbl, false, false, 0);
             if !rev.excerpt.trim().is_empty() {
                 let ex = lbl(&rev.excerpt, "pica-acard-meta");
                 ex.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                ex.set_max_width_chars(40);
+                ex.set_max_width_chars(34);
                 inner.pack_start(&ex, false, false, 0);
             }
             card_btn.add(&inner);
@@ -993,18 +1054,18 @@ impl App {
         self.tab_box.pack_start(&sep, false, false, 0);
         let heading = if selected_id > 0 {
             format!(
-                "{} {} {} {}",
+                "{} {} {}",
                 tr("Vergleich: Revision", "Compare: revision"),
                 selected_id,
-                tr("mit dem aktuellen Entwurf", "with the current draft"),
-                ""
+                tr("mit dem aktuellen Entwurf", "with the current draft")
             )
-            .trim()
-            .to_string()
         } else {
             tr("Wähle eine Revision für den Vergleich.", "Choose a revision for the comparison.").to_string()
         };
-        self.tab_box.pack_start(&lbl(&heading, "pica-field-label"), false, false, 0);
+        let heading_lbl = lbl(&heading, "pica-rail-heading");
+        heading_lbl.set_line_wrap(true);
+        heading_lbl.set_max_width_chars(34);
+        self.tab_box.pack_start(&heading_lbl, false, false, 0);
         if let Some(sel) = selected {
             let legend = Box::new(Orientation::Horizontal, 12);
             legend.pack_start(
@@ -1020,8 +1081,18 @@ impl App {
                 0,
             );
             self.tab_box.pack_start(&legend, false, false, 0);
-            let current_text = blocks::plain_text(&blocks::serialize_blocks(&self.blocks.borrow()));
-            let old_text = blocks::plain_text(&sel.content);
+            let spaced = |html: &str| -> String {
+                html.replace("</p>", "</p>\n")
+                    .replace("</li>", "</li>\n")
+                    .replace("</blockquote>", "</blockquote>\n")
+                    .replace("</pre>", "</pre>\n")
+                    .replace("</h1>", "</h1>\n")
+                    .replace("</h2>", "</h2>\n")
+                    .replace("</h3>", "</h3>\n")
+                    .replace("</h4>", "</h4>\n")
+            };
+            let current_text = blocks::plain_text(&spaced(&blocks::serialize_blocks(&self.blocks.borrow())));
+            let old_text = blocks::plain_text(&spaced(&sel.content));
             let new_lines: Vec<&str> = current_text
                 .lines()
                 .map(str::trim)
@@ -1055,7 +1126,7 @@ impl App {
                 }
                 let label = lbl(&format!("{} {}", prefix, text), "pica-diff-text");
                 label.set_line_wrap(true);
-                label.set_max_width_chars(36);
+                label.set_max_width_chars(32);
                 label.set_hexpand(true);
                 row.pack_start(&label, true, true, 0);
                 diff_box.pack_start(&row, false, false, 0);

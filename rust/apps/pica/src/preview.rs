@@ -85,7 +85,7 @@ fn demo_article() -> Article {
         title: "Die neue Mensa.".into(),
         status: "draft".into(),
         content: demo_content(),
-        excerpt: String::new(),
+        excerpt: "Ein bis zwei Sätze für die Übersicht".into(),
         author_ids: vec![1, 2],
         category_ids: vec![3],
         tag_ids: vec![7],
@@ -122,6 +122,9 @@ fn demo_list() -> Vec<Article> {
     sv.remote_id = 112;
     sv.title = "Interview mit der SV.".into();
     sv.status = "pending".into();
+    sv.pending_upload = true;
+    sv.category_ids = vec![5];
+    sv.last_remote_modified = "2026-12-18T15:30:00".into();
     sv.content = "<!-- wp:paragraph -->\n<p>Ein Gespräch mit der Schülervertretung.</p>\n<!-- /wp:paragraph -->".into();
     sv.excerpt = "Ein Gespräch über die neue Mensa.".into();
 
@@ -130,6 +133,8 @@ fn demo_list() -> Vec<Article> {
     review.remote_id = 96;
     review.title = "Rückblick Projektwoche.".into();
     review.status = "publish".into();
+    review.read_only = true;
+    review.last_remote_modified = "2026-12-17T11:05:00".into();
     review.content = "<!-- wp:paragraph -->\n<p>Projektwoche in Bildern.</p>\n<!-- /wp:paragraph -->".into();
 
     let mut culture = main.clone();
@@ -137,6 +142,8 @@ fn demo_list() -> Vec<Article> {
     culture.remote_id = 88;
     culture.title = "Ein Abend in der Mensa.".into();
     culture.status = "draft".into();
+    culture.category_ids = vec![4];
+    culture.last_remote_modified = "2026-12-15T19:20:00".into();
     culture.excerpt = "Kultur am Abend.".into();
 
     vec![main, sv, review, culture]
