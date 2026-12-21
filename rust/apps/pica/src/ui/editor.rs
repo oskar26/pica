@@ -10,6 +10,7 @@ use finn_ui::gtk::{
     self, glib, prelude::*, Align, Box, Orientation, TextBuffer, TextTag, TextView,
 };
 use finn_ui::style;
+use std::rc::Rc;
 
 fn ensure_tag(buffer: &TextBuffer, kind: &InlineKind) -> gtk::TextTag {
     let name = match kind {
@@ -316,7 +317,15 @@ impl App {
         if block.name == "core/list" && blocks::list_is_nested(block) {
             card.pack_start(&lbl(&tr("Liste", "List"), "pica-field-label"), false, false, 0);
             let lines = blocks::list_lines(&block.inner_html);
-            for (lvl, marker, text) in lines {
+            let lines_rc = Rc::new(std::cell::RefCell::new(lines));
+            if lines_rc.borrow().is_empty() {
+                card.pack_start(&lbl(&tr("Leere Liste", "Empty list"), "pica-empty"), false, false, 0);
+            }
+            for item_index in 0..lines_rc.borrow().len() {
+                let (lvl, marker, text) = {
+                    let b = lines_rc.borrow();
+                    (b[item_index].0, b[item_index].1.clone(), b[item_index].2.clone())
+                };
                 let row = Box::new(Orientation::Horizontal, 8);
                 row.set_margin_start((lvl as i32) * 18);
                 let marker_lbl = lbl(&marker, "pica-bullet");
@@ -324,9 +333,52 @@ impl App {
                 marker_lbl.set_halign(Align::Start);
                 marker_lbl.set_valign(Align::Center);
                 row.pack_start(&marker_lbl, false, false, 0);
-                row.pack_start(&lbl(&text, "pica-block-text"), true, true, 0);
+                let entry = text_entry("", "pica-listitem");
+                entry.set_text(&text);
+                entry.set_hexpand(true);
+                let app = self.clone();
+                let lines_ref = lines_rc.clone();
+                entry.connect_changed(move |e| {
+                    if app.suppress.get() {
+                        return;
+                    }
+                    let mut lines_now = lines_ref.borrow_mut();
+                    if item_index < lines_now.len() {
+                        lines_now[item_index].2 = e.text().to_string();
+                    }
+                    let lines_clone = lines_now.clone();
+                    drop(lines_now);
+                    {
+                        let mut blocks = app.blocks.borrow_mut();
+                        if let Some(block) = blocks.get_mut(index) {
+                            blocks::set_list_lines(block, &lines_clone);
+                        }
+                    }
+                    app.commit_blocks();
+                });
+                row.pack_start(&entry, true, true, 0);
                 card.pack_start(&row, false, false, 0);
             }
+            let add = link_btn(&format!("+ {}", tr("Punkt", "Item")), "pica-link");
+            add.set_halign(Align::Start);
+            add.set_margin_start(14);
+            let app = self.clone();
+            let lines_ref = lines_rc.clone();
+            add.connect_clicked(move |_| {
+                {
+                    let mut lines_now = lines_ref.borrow_mut();
+                    lines_now.push((0, "•".to_string(), String::new()));
+                    let lines_clone = lines_now.clone();
+                    drop(lines_now);
+                    let mut blocks = app.blocks.borrow_mut();
+                    if let Some(block) = blocks.get_mut(index) {
+                        blocks::set_list_lines(block, &lines_clone);
+                    }
+                }
+                app.commit_blocks();
+                app.rebuild_editor();
+            });
+            card.pack_start(&add, false, false, 0);
             return (card, None, toolbar);
         }
         if block.is_free() || !editable(block) {

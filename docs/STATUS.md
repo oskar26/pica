@@ -39,8 +39,7 @@ Implemented in this port:
   inline HTML round trip via character formats; image block with caption,
   credit state and warning; quote with citation; locked blocks stay verbatim;
   footnotes block; three-column block inserter (Text, Medien, Gliederung und
-  Quellen) with search and keyboard hint; nested-list indentation and editable
-  flat lists; word/read-time line
+  Quellen) with search and keyboard hint; editable nested and flat lists with indentation; word/read-time line
 - right rail: two-row tab bar (3 + 2) for Beitrag, Quellen, Prüfen, Notizen,
   Versionen; Beitrag (featured image with credit state, authors with
   reorder/remove, categories, series, tags with add/remove, excerpt),

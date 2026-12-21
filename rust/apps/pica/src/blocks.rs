@@ -1792,6 +1792,42 @@ pub fn list_is_nested(block: &Block) -> bool {
     list_lines(&block.inner_html).iter().any(|(depth, _, _)| *depth > 0)
 }
 
+/// Rebuild a (possibly nested) list block from (depth, marker, text) rows.
+pub fn set_list_lines(block: &mut Block, lines: &[(usize, String, String)]) {
+    if block.name != "core/list" {
+        return;
+    }
+    fn render(lines: &[(usize, String, String)], start: usize, depth: usize, ordered: bool) -> (String, usize) {
+        let open = if ordered { "<ol class=\"wp-block-list\">" } else { "<ul class=\"wp-block-list\">" };
+        let close = if ordered { "</ol>" } else { "</ul>" };
+        let mut out = String::from(open);
+        let mut idx = start;
+        while idx < lines.len() && lines[idx].0 == depth {
+            out.push_str("<li>");
+            out.push_str(&escape_html(lines[idx].2.trim()));
+            idx += 1;
+            while idx < lines.len() && lines[idx].0 > depth {
+                let child_ordered = lines[idx].1.ends_with('.');
+                let (child, next) = render(lines, idx, depth + 1, child_ordered);
+                out.push_str(&child);
+                idx = next;
+            }
+            out.push_str("</li>");
+        }
+        out.push_str(close);
+        (out, idx)
+    }
+    if lines.is_empty() {
+        block.inner_html = "<ul class=\"wp-block-list\"></ul>".into();
+    } else {
+        let ordered = block.attr_bool("ordered").unwrap_or(false)
+            || lines.first().map(|l| l.1.ends_with('.')).unwrap_or(false);
+        let (html, _) = render(lines, 0, 0, ordered);
+        block.inner_html = html;
+    }
+    block.dirty = true;
+}
+
 pub fn list_items(block: &Block) -> Vec<String> {
     editable_text(block)
         .lines()
