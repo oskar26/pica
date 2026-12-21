@@ -125,3 +125,11 @@ These are honest gaps, not hidden bugs:
   touch the network or the draft directory.
 - The app writes drafts under `$XDG_DATA_HOME/finn/pica/drafts`. There is no
   settings file yet.
+
+## Design scale (validated 2026-12-21)
+
+Radii: 6 px small inner controls, 8 px inputs/chips/rows, 9 px buttons, 10 px
+inner cards/panels, 12 px content cards, 16 px modals/login card, 100 px pills.
+Standard button height 32 px with 12 px horizontal padding; inputs 30 px with
+10 px padding; modal padding 20 px; rail content padding 16 px. `cargo test`
+checks the CSS radius whitelist and rejects off-scale paddings.

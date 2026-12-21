@@ -161,7 +161,7 @@ impl App {
                 (false, true) => category,
                 (false, false) => format!("{category} · {time}"),
             };
-            let meta_row = Box::new(Orientation::Horizontal, 6);
+            let meta_row = Box::new(Orientation::Horizontal, 8);
             let meta_lbl = lbl(&meta, "pica-acard-meta");
             meta_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             meta_lbl.set_hexpand(true);
@@ -675,6 +675,7 @@ impl App {
                 style(&l, "pica-check missing");
                 b.add(&l);
                 style(&b, "pica-listitem");
+                style(&b, "pica-check-btn");
                 let app = self.clone();
                 let key = key.to_string();
                 b.connect_clicked(move |_| match key.as_str() {
@@ -751,7 +752,7 @@ impl App {
             let text = lbl(&text_value, "pica-note-text");
             text.set_line_wrap(true);
             card.pack_start(&text, false, false, 0);
-            let meta_row = Box::new(Orientation::Horizontal, 6);
+            let meta_row = Box::new(Orientation::Horizontal, 8);
             meta_row.pack_start(
                 &lbl(&tr("Absatz 2", "Paragraph 2"), "pica-hit"),
                 true,
@@ -969,7 +970,7 @@ impl App {
             if let Some(sel) = selected.as_ref() {
                 let restore = btn(&tr("Wiederherstellen", "Restore"), "pica-danger-btn");
                 restore.set_hexpand(true);
-                restore.set_size_request(-1, 30);
+                restore.set_size_request(-1, 32);
                 let app = self.clone();
                 let rev_clone = sel.clone();
                 restore.connect_clicked(move |_| app.restore_revision(&rev_clone));
@@ -997,10 +998,10 @@ impl App {
                 card_btn.style_context().add_class("selected");
             }
             let inner = Box::new(Orientation::Vertical, 1);
-            inner.set_margin_start(8);
-            inner.set_margin_end(8);
-            inner.set_margin_top(5);
-            inner.set_margin_bottom(5);
+            inner.set_margin_start(10);
+            inner.set_margin_end(10);
+            inner.set_margin_top(6);
+            inner.set_margin_bottom(6);
             let title = if rev.title.trim().is_empty() {
                 format!("Revision {}", rev.id)
             } else {

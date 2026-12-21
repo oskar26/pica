@@ -240,6 +240,25 @@ pub fn text_entry(placeholder: &str, class: &str) -> Entry {
     e
 }
 
+/// Drawing area that paints a pixbuf with rounded corners clipped in cairo.
+fn pixbuf_area(pixbuf: finn_ui::gtk::gdk_pixbuf::Pixbuf, radius: f64) -> gtk::DrawingArea {
+    let w = pixbuf.width().max(1);
+    let h = pixbuf.height().max(1);
+    let area = gtk::DrawingArea::new();
+    area.set_size_request(w, h);
+    area.set_halign(Align::Center);
+    area.set_valign(Align::Center);
+    area.connect_draw(move |_, cr| {
+        let r = radius.min(w as f64 / 2.0).min(h as f64 / 2.0);
+        finn_ui::glass::rounded_rect_path(cr, 0.0, 0.0, w as f64, h as f64, r);
+        cr.clip();
+        cr.set_source_pixbuf(&pixbuf, 0.0, 0.0);
+        let _ = cr.paint();
+        glib::Propagation::Proceed
+    });
+    area
+}
+
 /// The Pica app icon with transparent background, scaled to `size` px.
 pub fn logo_image(size: i32) -> gtk::Image {
     let bytes = include_bytes!("../../../../../assets/icons/pica-logo.png");
@@ -902,20 +921,17 @@ impl App {
                 let Some(bytes) = bytes else { return };
                 let Ok(pixbuf) = finn_ui::media::load_image_bytes(&bytes) else { return };
                 let (w, h) = (pixbuf.width().max(1), pixbuf.height().max(1));
-                let scale = (max_w as f64 / w as f64)
-                    .min(max_h as f64 / h as f64)
-                    .min(1.0);
+                let scale = (max_w as f64 / w as f64).min(max_h as f64 / h as f64);
                 let new_w = ((w as f64 * scale).round() as i32).max(1);
                 let new_h = ((h as f64 * scale).round() as i32).max(1);
                 let scaled = pixbuf
                     .scale_simple(new_w, new_h, finn_ui::gtk::gdk_pixbuf::InterpType::Bilinear)
                     .unwrap_or(pixbuf);
-                let image = gtk::Image::from_pixbuf(Some(&scaled));
-                image.set_halign(Align::Center);
+                let area = pixbuf_area(scaled, 10.0);
                 for child in target.children() {
                     target.remove(&child);
                 }
-                target.pack_start(&image, false, false, 0);
+                target.pack_start(&area, false, false, 0);
                 target.show_all();
             },
         );
@@ -963,13 +979,12 @@ impl App {
                 let sx = ((sw - w) / 2).max(0);
                 let sy = ((sh - h) / 2).max(0);
                 let cropped = resized.new_subpixbuf(sx, sy, w, h);
-                let image = gtk::Image::from_pixbuf(Some(&cropped));
-                image.set_halign(Align::Center);
-                image.set_valign(Align::Center);
+                let radius = if w >= 200 { 10.0 } else { 8.0 };
+                let area = pixbuf_area(cropped, radius);
                 for child in target.children() {
                     target.remove(&child);
                 }
-                target.pack_start(&image, false, false, 0);
+                target.pack_start(&area, false, false, 0);
                 target.show_all();
             },
         );

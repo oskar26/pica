@@ -39,7 +39,7 @@ pub fn build_login_page(
     GlassWindow::attach_drag_handle(win, &header);
     page.pack_start(&header, false, false, 0);
 
-    let card = Box::new(Orientation::Vertical, 10);
+    let card = Box::new(Orientation::Vertical, 12);
     card.set_halign(Align::Center);
     card.set_valign(Align::Center);
     card.set_vexpand(true);
@@ -72,9 +72,10 @@ pub fn build_login_page(
         (tr("Benutzername oder E-Mail-Adresse", "Username or email"), &user),
         (tr("Anwendungspasswort", "Application password"), &pass),
     ] {
-        let l = lbl(&label, "pica-field-label");
-        card.pack_start(&l, false, false, 0);
-        card.pack_start(entry, false, false, 0);
+        let field = Box::new(Orientation::Vertical, 4);
+        field.pack_start(&lbl(&label, "pica-field-label"), false, false, 0);
+        field.pack_start(entry, false, false, 0);
+        card.pack_start(&field, false, false, 0);
     }
     let status = lbl("", "pica-error");
     status.set_line_wrap(true);
@@ -108,8 +109,8 @@ pub fn build_offline_page(win: &gtk::Window) -> (gtk::Box, Box, Label, Button, B
     style(&page, "pica-editor-pane");
     let header = Box::new(Orientation::Horizontal, 8);
     header.set_margin_start(16);
-    header.set_margin_end(12);
-    header.set_margin_top(10);
+    header.set_margin_end(16);
+    header.set_margin_top(12);
     let title = lbl(&tr("Meine Entwürfe", "My drafts"), "pica-login-title");
     header.pack_start(&title, true, true, 0);
     let new_btn = btn(&tr("Neuer Artikel", "New article"), "pica-primary");
@@ -138,7 +139,7 @@ pub fn build_offline_page(win: &gtk::Window) -> (gtk::Box, Box, Label, Button, B
     let list = Box::new(Orientation::Vertical, 8);
     list.set_margin_start(16);
     list.set_margin_end(16);
-    list.set_margin_top(10);
+    list.set_margin_top(12);
     let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
     scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
     scroll.add(&list);
@@ -165,7 +166,7 @@ impl App {
         outer.set_margin_end(40);
         outer.set_margin_top(24);
         outer.set_margin_bottom(24);
-        let card = Box::new(Orientation::Vertical, 10);
+        let card = Box::new(Orientation::Vertical, 12);
         card.set_size_request(width.clamp(320, 1000), height);
         style(&card, "pica-modal");
         outer.pack_start(&card, false, false, 0);
@@ -378,24 +379,27 @@ impl App {
         left.pack_start(&Box::new(Orientation::Vertical, 0), true, true, 0);
         body.pack_start(&left, false, false, 0);
 
-        // Right column: form fields.
-        let right = Box::new(Orientation::Vertical, 6);
+        // Right column: form fields, each label sitting 4 px above its input.
+        let right = Box::new(Orientation::Vertical, 10);
         right.set_hexpand(true);
-        // Use explicit field builder to keep packing simple.
-        let mut add_field = |col: &Box, label: &str, value: &str, placeholder: &str| -> Entry {
-            let label_w = lbl(label, "pica-field-label");
-            col.pack_start(&label_w, false, false, 0);
+        let make_field = |label: &str, value: &str, placeholder: &str| -> (Box, Entry) {
+            let field = Box::new(Orientation::Vertical, 4);
+            field.pack_start(&lbl(label, "pica-field-label"), false, false, 0);
             let e = text_entry(placeholder, "pica-entry");
             e.set_text(value);
-            col.pack_start(&e, false, false, 0);
-            e
+            field.pack_start(&e, false, false, 0);
+            (field, e)
         };
-        let caption_e = add_field(&right, &tr("Bildunterschrift", "Caption"), &fields.caption, &tr("Was zeigt das Bild?", "What does the image show?"));
-        let alt_e = add_field(&right, &tr("Alt-Text", "Alt text"), &fields.alt, &tr("Für blinde Leser", "For screen readers"));
-        let creator_e = add_field(&right, &tr("Wer hat es gemacht? (Pflicht)", "Who made it? (required)"), &fields.credit_creator, &tr("Name", "Name"));
+        let (caption_field, caption_e) = make_field(&tr("Bildunterschrift", "Caption"), &fields.caption, &tr("Was zeigt das Bild?", "What does the image show?"));
+        right.pack_start(&caption_field, false, false, 0);
+        let (alt_field, alt_e) = make_field(&tr("Alt-Text", "Alt text"), &fields.alt, &tr("Für blinde Leser", "For screen readers"));
+        right.pack_start(&alt_field, false, false, 0);
+        let (creator_field, creator_e) = make_field(&tr("Wer hat es gemacht? (Pflicht)", "Who made it? (required)"), &fields.credit_creator, &tr("Name", "Name"));
         let creator_error = lbl("", "pica-field-error");
         creator_error.set_no_show_all(true);
-        right.pack_start(&creator_error, false, false, 0);
+        creator_error.set_margin_top(2);
+        creator_field.pack_start(&creator_error, false, false, 0);
+        right.pack_start(&creator_field, false, false, 0);
 
         let origin_base: Vec<String> = vec![
             tr("Keine Angabe", "Not specified").to_string(),
@@ -429,8 +433,10 @@ impl App {
             .unwrap_or(0);
         origin_combo.set_active(Some(origin_idx as u32));
         style(&origin_combo, "pica-combo");
-        right.pack_start(&lbl(&tr("Herkunft", "Origin"), "pica-field-label"), false, false, 0);
-        right.pack_start(&origin_combo, false, false, 0);
+        let origin_field = Box::new(Orientation::Vertical, 4);
+        origin_field.pack_start(&lbl(&tr("Herkunft", "Origin"), "pica-field-label"), false, false, 0);
+        origin_field.pack_start(&origin_combo, false, false, 0);
+        right.pack_start(&origin_field, false, false, 0);
         let license_combo = ComboBoxText::new();
         for item in &license_model { license_combo.append_text(item); }
         let license_idx = license_model
@@ -439,9 +445,12 @@ impl App {
             .unwrap_or(0);
         license_combo.set_active(Some(license_idx as u32));
         style(&license_combo, "pica-combo");
-        right.pack_start(&lbl(&tr("Lizenz", "License"), "pica-field-label"), false, false, 0);
-        right.pack_start(&license_combo, false, false, 0);
-        let link_e = add_field(&right, &tr("Link zur Quelle (freiwillig)", "Source link (optional)"), &fields.credit_link, "https://");
+        let license_field = Box::new(Orientation::Vertical, 4);
+        license_field.pack_start(&lbl(&tr("Lizenz", "License"), "pica-field-label"), false, false, 0);
+        license_field.pack_start(&license_combo, false, false, 0);
+        right.pack_start(&license_field, false, false, 0);
+        let (link_field, link_e) = make_field(&tr("Link zur Quelle (freiwillig)", "Source link (optional)"), &fields.credit_link, "https://");
+        right.pack_start(&link_field, false, false, 0);
         right.pack_start(&Box::new(Orientation::Vertical, 0), true, true, 0);
         body.pack_start(&right, true, true, 0);
         card.pack_start(&body, true, true, 0);
@@ -628,11 +637,11 @@ impl App {
         let upload_caption = text_entry(&tr("Unter dem Bild", "Below the image"), "pica-entry");
         if !self.preview {
             let meta_row = Box::new(Orientation::Horizontal, 8);
-            let alt_col = Box::new(Orientation::Vertical, 3);
+            let alt_col = Box::new(Orientation::Vertical, 4);
             alt_col.set_hexpand(true);
             alt_col.pack_start(&lbl(&tr("Alt-Text (freiwillig)", "Alt text (optional)"), "pica-field-label"), false, false, 0);
             alt_col.pack_start(&upload_alt, false, false, 0);
-            let cap_col = Box::new(Orientation::Vertical, 3);
+            let cap_col = Box::new(Orientation::Vertical, 4);
             cap_col.set_hexpand(true);
             cap_col.pack_start(&lbl(&tr("Bildunterschrift (freiwillig)", "Caption (optional)"), "pica-field-label"), false, false, 0);
             cap_col.pack_start(&upload_caption, false, false, 0);
@@ -649,6 +658,7 @@ impl App {
         let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
         scroll.set_vexpand(true);
+        style(&scroll, "pica-scroll-plain");
         let grid = Grid::new();
         grid.set_column_spacing(8);
         grid.set_row_spacing(8);
@@ -702,9 +712,11 @@ impl App {
                 item.title.clone()
             };
             let name_lbl = lbl(&name, "pica-picker-title");
+            name_lbl.set_line_wrap(true);
+            name_lbl.set_lines(2);
             name_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             name_lbl.set_halign(Align::Start);
-            name_lbl.set_max_width_chars(18);
+            name_lbl.set_max_width_chars(22);
             inner.pack_start(&name_lbl, false, false, 0);
             tile.add(&inner);
             let id = item.id;
@@ -877,13 +889,15 @@ impl App {
             (tr("Link", "Link"), existing.link.clone()),
             (tr("Abgerufen am", "Retrieved"), existing.retrieved.clone()),
         ] {
-            card.pack_start(&lbl(&label, "pica-field-label"), false, false, 0);
+            let field = Box::new(Orientation::Vertical, 4);
+            field.pack_start(&lbl(&label, "pica-field-label"), false, false, 0);
             let e = text_entry("", "pica-entry");
             e.set_text(&value);
-            card.pack_start(&e, false, false, 0);
+            field.pack_start(&e, false, false, 0);
+            card.pack_start(&field, false, false, 0);
             entries.push(e);
         }
-        let row = Box::new(Orientation::Horizontal, 8);
+        let row = Box::new(Orientation::Horizontal, 12);
         row.set_halign(Align::End);
         let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
@@ -926,10 +940,12 @@ impl App {
 
     pub fn open_link_dialog(&self, block_index: usize) {
         let card = self.open_modal(&tr("Link einfügen", "Insert link"), 420);
-        card.pack_start(&lbl(&tr("Adresse", "Address"), "pica-field-label"), false, false, 0);
+        let field = Box::new(Orientation::Vertical, 4);
+        field.pack_start(&lbl(&tr("Adresse", "Address"), "pica-field-label"), false, false, 0);
         let entry = text_entry("https://…", "pica-entry");
-        card.pack_start(&entry, false, false, 0);
-        let row = Box::new(Orientation::Horizontal, 8);
+        field.pack_start(&entry, false, false, 0);
+        card.pack_start(&field, false, false, 0);
+        let row = Box::new(Orientation::Horizontal, 12);
         row.set_halign(Align::End);
         let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
@@ -976,7 +992,7 @@ impl App {
         view.set_size_request(-1, 90);
         style(&view, "pica-textarea");
         card.pack_start(&view, false, false, 0);
-        let row = Box::new(Orientation::Horizontal, 8);
+        let row = Box::new(Orientation::Horizontal, 12);
         row.set_halign(Align::End);
         let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
         let app = self.clone();
@@ -1100,7 +1116,7 @@ impl App {
         let remote = remote_owned.as_ref().or(remote_preview.as_ref());
         let (local_time, local_title, local_excerpt, local_changed, online_time, online_title, online_excerpt, online_changed) =
             self.conflict_texts(&record, remote);
-        let card = self.open_plain_modal(820, 360);
+        let card = self.open_plain_modal(820, -1);
         card.set_spacing(12);
         card.pack_start(
             &lbl(&tr("Dieser Artikel wurde online geändert", "This article changed online"), "pica-modal-title"),
@@ -1262,7 +1278,7 @@ impl App {
             (ExportFormat::Pdf, "PDF zum Lesen und Drucken"),
         ];
         for (format, desc) in rows {
-            let row = Box::new(Orientation::Horizontal, 10);
+            let row = Box::new(Orientation::Horizontal, 12);
             style(&row, "pica-export-row");
             let col = Box::new(Orientation::Vertical, 2);
             col.set_hexpand(true);
@@ -1283,7 +1299,7 @@ impl App {
             row.pack_end(&download, false, false, 0);
             card.pack_start(&row, false, false, 0);
         }
-        let html_row = Box::new(Orientation::Horizontal, 10);
+        let html_row = Box::new(Orientation::Horizontal, 12);
         style(&html_row, "pica-export-row");
         let col = Box::new(Orientation::Vertical, 2);
         col.set_hexpand(true);
@@ -1300,10 +1316,11 @@ impl App {
             "Include source list",
         ));
         sources_toggle.set_active(true);
+        sources_toggle.set_margin_start(12);
         let holder = include_sources.clone();
         sources_toggle.connect_toggled(move |c| holder.set(c.is_active()));
         card.pack_start(&sources_toggle, false, false, 0);
-        let row = Box::new(Orientation::Horizontal, 8);
+        let row = Box::new(Orientation::Horizontal, 12);
         row.set_halign(Align::End);
         let close = btn(&tr("Schließen", "Close"), "pica-ghost");
         let app = self.clone();
@@ -1441,6 +1458,7 @@ impl App {
         let card = self.open_modal(&tr("Status wählen", "Choose status"), 420);
         let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scroll.set_policy(PolicyType::Never, PolicyType::Automatic);
+        style(&scroll, "pica-scroll-plain");
         scroll.set_max_content_height(320);
         scroll.set_min_content_height(220);
         scroll.set_propagate_natural_height(true);
@@ -1465,11 +1483,15 @@ impl App {
             seen_names.push(lower);
             custom.push((st.slug.clone(), st.name.clone()));
         }
+        let mut group_index = 0usize;
         for (title, items) in [tr("Redaktion", "Workflow"), tr("Rubriken & Formate", "Sections & formats")].into_iter().zip([base, custom]) {
             if items.is_empty() {
                 continue;
             }
-            list.pack_start(&lbl(&title, "pica-group-label"), false, false, 0);
+            let group_lbl = lbl(&title, "pica-group-label");
+            group_lbl.set_margin_top(if group_index == 0 { 0 } else { 8 });
+            group_index += 1;
+            list.pack_start(&group_lbl, false, false, 0);
             for (slug, name) in items {
                 let label = if slug == current {
                     format!("✓ {name}")
@@ -1496,7 +1518,7 @@ impl App {
         scroll.add(&list);
         card.pack_start(&scroll, true, true, 0);
         let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
-        cancel.set_margin_top(6);
+        cancel.set_margin_top(4);
         let app = self.clone();
         cancel.connect_clicked(move |_| app.close_modal());
         card.pack_start(&cancel, false, false, 0);
@@ -1653,6 +1675,6 @@ fn list_item(text: &str) -> gtk::Button {
     let l = Label::new(Some(text));
     l.set_xalign(0.0);
     b.add(&l);
-    style(&b, "pica-listitem");
+    style(&b, "pica-picker-row");
     b
 }
