@@ -1,6 +1,6 @@
 //! Editor canvas: title, byline, block cards, inline formatting toolbar.
 
-use super::{btn, lbl, text_entry, App};
+use super::{btn, lbl, link_btn, text_entry, App};
 use crate::blocks::{
     self, editable, editable_text, image_fields, inline_editable, raw_inner, set_editable_text,
     set_raw_inner, parse_inline, serialize_inline, InlineFormat, InlineKind,
@@ -189,21 +189,60 @@ impl App {
         self.title_entry.set_sensitive(editable);
         self.readonly_banner.set_visible(!editable);
         if !editable {
-            self.readonly_banner.show_all();
+            let banner_text = if article.read_only {
+                tr(
+                    "Nur lesbar: Layout aus Elementor. Bitte im Browser bearbeiten.",
+                    "Read only: Elementor layout. Edit in the browser.",
+                )
+            } else if article.status == "publish" {
+                tr(
+                    "Nur lesbar: veröffentlichte Artikel werden im Browser bearbeitet.",
+                    "Read only: published articles are edited in the browser.",
+                )
+            } else {
+                tr(
+                    "Nur lesbar: klassischer Inhalt wird im Browser bearbeitet.",
+                    "Read only: classic content is edited in the browser.",
+                )
+            };
+            if let Some(lbl) = self
+                .readonly_banner
+                .children()
+                .first()
+                .and_then(|w| w.downcast_ref::<gtk::Label>())
+            {
+                lbl.set_text(&banner_text);
+            }
+            self.readonly_banner.set_visible(true);
+            for child in self.readonly_banner.children() {
+                child.show_all();
+            }
         }
     }
 
     pub fn active_toolbar(&self, index: usize) {
         self.active_block.set(index);
+        let has_selection = self
+            .selection
+            .borrow()
+            .map(|(a, b)| b > a)
+            .unwrap_or(false);
+        let doc_editable = self
+            .current_article()
+            .map(|a| a.is_editable_content())
+            .unwrap_or(false);
+        let show = doc_editable && (has_selection || self.preview);
         for (i, tb) in self.toolbars.borrow().iter().enumerate() {
-            tb.set_size_request(-1, 30);
-            for child in tb.children() {
-                child.set_visible(i == index);
+            if i == index && show {
+                tb.set_visible(true);
+                tb.show_all();
+            } else {
+                tb.set_visible(false);
             }
         }
         for (i, card) in self.cards.borrow().iter().enumerate() {
             let ctx = card.style_context();
-            if i == index {
+            if i == index && doc_editable {
                 ctx.add_class("focused");
             } else {
                 ctx.remove_class("focused");
@@ -274,67 +313,16 @@ impl App {
         toolbar.set_size_request(-1, 30);
 
         let is_editable_block = editable(block) && doc_editable;
-        if block.name == "core/list" && blocks::has_real_inner_blocks(block) {
+        if block.name == "core/list" && blocks::list_is_nested(block) {
             card.pack_start(&lbl(&tr("Liste", "List"), "pica-field-label"), false, false, 0);
-            // Parse the list HTML into visible marked lines with indentation.
-            let mut lines: Vec<(usize, String, String)> = Vec::new();
-            let html = block.inner_html.clone();
-            let lower = html.to_ascii_lowercase();
-            let mut depth = 0usize;
-            let mut idx = 0usize;
-            let mut ordered_stack: Vec<bool> = Vec::new();
-            let mut counters: Vec<usize> = Vec::new();
-            while idx < lower.len() {
-                if lower[idx..].starts_with("<ul") {
-                    depth += 1;
-                    ordered_stack.push(false);
-                    counters.push(0);
-                    idx += 3;
-                } else if lower[idx..].starts_with("<ol") {
-                    depth += 1;
-                    ordered_stack.push(true);
-                    counters.push(0);
-                    idx += 3;
-                } else if lower[idx..].starts_with("</ul") || lower[idx..].starts_with("</ol") {
-                    depth = depth.saturating_sub(1);
-                    ordered_stack.pop();
-                    counters.pop();
-                    idx += 4;
-                } else if lower[idx..].starts_with("<li") {
-                    let start_tag_end = html[idx..].find('>').map(|o| idx + o + 1).unwrap_or(idx + 3);
-                    let rest_lower = &lower[start_tag_end..];
-                    let end_rel = rest_lower
-                        .find("</li>")
-                        .or_else(|| rest_lower.find("<ul"))
-                        .or_else(|| rest_lower.find("<ol"))
-                        .unwrap_or(rest_lower.len());
-                    let text = blocks::plain_text(&html[start_tag_end..start_tag_end + end_rel]);
-                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let ordered = *ordered_stack.last().unwrap_or(&false);
-                    let marker = if let Some(count) = counters.last_mut() {
-                        if ordered {
-                            *count += 1;
-                            format!("{}.", *count)
-                        } else {
-                            "•".to_string()
-                        }
-                    } else {
-                        "•".to_string()
-                    };
-                    if !text.is_empty() {
-                        lines.push((depth.saturating_sub(1), marker, text));
-                    }
-                    idx = start_tag_end + end_rel + 5;
-                } else {
-                    idx += 1;
-                }
-            }
+            let lines = blocks::list_lines(&block.inner_html);
             for (lvl, marker, text) in lines {
                 let row = Box::new(Orientation::Horizontal, 8);
                 row.set_margin_start((lvl as i32) * 18);
                 let marker_lbl = lbl(&marker, "pica-bullet");
-                marker_lbl.set_size_request(22, -1);
-                marker_lbl.set_halign(Align::End);
+                marker_lbl.set_size_request(14, -1);
+                marker_lbl.set_halign(Align::Start);
+                marker_lbl.set_valign(Align::Center);
                 row.pack_start(&marker_lbl, false, false, 0);
                 row.pack_start(&lbl(&text, "pica-block-text"), true, true, 0);
                 card.pack_start(&row, false, false, 0);
@@ -495,9 +483,10 @@ impl App {
                     "•".to_string()
                 };
                 let marker_lbl = lbl(&marker, "pica-bullet");
-                marker_lbl.set_size_request(22, -1);
-                marker_lbl.set_halign(Align::End);
-                let entry = text_entry("", "pica-entry");
+                marker_lbl.set_size_request(14, -1);
+                marker_lbl.set_halign(Align::Start);
+                marker_lbl.set_valign(Align::Center);
+                let entry = text_entry("", "pica-listitem");
                 entry.set_text(item);
                 entry.set_hexpand(true);
                 let app = self.clone();
@@ -521,7 +510,8 @@ impl App {
                 row.pack_start(&entry, true, true, 0);
                 card.pack_start(&row, false, false, 0);
             }
-            let add = btn(&format!("+ {}", tr("Punkt", "Item")), "pica-link");
+            let add = link_btn(&format!("+ {}", tr("Punkt", "Item")), "pica-link");
+            add.set_halign(Align::Start);
             let app = self.clone();
             add.connect_clicked(move |_| {
                 {
@@ -622,10 +612,12 @@ impl App {
             let app = self.clone();
             let buf = buffer.clone();
             view.connect_focus_in_event(move |_, _| {
-                app.active_toolbar(index);
                 if let Some((start, end)) = buf.selection_bounds() {
                     app.selection.borrow_mut().replace((start.offset() as usize, end.offset() as usize));
+                } else {
+                    app.selection.borrow_mut().replace((0, 0));
                 }
+                app.active_toolbar(index);
                 glib::Propagation::Proceed
             });
             let app = self.clone();
@@ -642,13 +634,15 @@ impl App {
                             .borrow_mut()
                             .replace((start.offset() as usize, end.offset() as usize));
                     }
+                    app.active_toolbar(index);
                 }
             });
         }
         (card, Some(view), toolbar)
     }
 
-    /// Fills a block toolbar with the formatting buttons and block controls.
+    /// Fills a block toolbar with the selection formatting and overflow menu,
+    /// matching the classic bar: B I S | Link Markieren Fußnote | … .
     fn fill_block_controls(
         &self,
         toolbar: &Box,
@@ -656,64 +650,130 @@ impl App {
         view: Option<&TextView>,
         doc_editable: bool,
     ) {
-        if doc_editable {
-            if let Some(view) = view {
-                let buffer = view.buffer().expect("buffer");
-                let formats: [(&str, InlineKind, &str); 7] = [
-                    ("B", InlineKind::Bold, "Fett"),
-                    ("I", InlineKind::Italic, "Kursiv"),
-                    ("S", InlineKind::Strike, "Durchgestrichen"),
-                    ("Link", InlineKind::Link { url: String::new() }, "Link einfügen"),
-                    ("Markieren", InlineKind::Mark, "Text markieren"),
-                    ("Code", InlineKind::Code, "Code"),
-                    ("Fußnote", InlineKind::Sup, "Fußnote als Hochzahl"),
-                ];
-                for (label, kind, tip) in formats {
-                    let b = btn(label, "pica-toolbar-btn");
-                    b.set_tooltip_text(Some(tip));
-                    if matches!(kind, InlineKind::Link { .. }) {
-                        let app = self.clone();
-                        b.connect_clicked(move |_| app.open_link_dialog(index));
-                    } else {
-                        let app = self.clone();
-                        let buf = buffer.clone();
-                        let kind = kind.clone();
-                        b.connect_clicked(move |_| {
-                            let Some((start, end)) = buf.selection_bounds() else {
-                                return;
-                            };
-                            let tag = ensure_tag(&buf, &kind);
-                            if start.has_tag(&tag) {
-                                buf.remove_tag(&tag, &start, &end);
-                            } else {
-                                buf.apply_tag(&tag, &start, &end);
-                            }
-                            app.commit_blocks();
-                        });
-                    }
-                    toolbar.pack_start(&b, false, false, 0);
+        if !doc_editable {
+            return;
+        }
+        let mut buffer_opt: Option<gtk::TextBuffer> = None;
+        if let Some(view) = view {
+            let buffer = view.buffer().expect("buffer");
+            let formats: [(&str, InlineKind, &str); 6] = [
+                ("B", InlineKind::Bold, "Fett"),
+                ("I", InlineKind::Italic, "Kursiv"),
+                ("S", InlineKind::Strike, "Durchgestrichen"),
+                ("Link", InlineKind::Link { url: String::new() }, "Link einfügen"),
+                ("Markieren", InlineKind::Mark, "Text markieren"),
+                ("Fußnote", InlineKind::Sup, "Fußnote als Hochzahl"),
+            ];
+            for (fi, (label, kind, tip)) in formats.iter().enumerate() {
+                if fi == 3 {
+                    let sep = Box::new(Orientation::Vertical, 0);
+                    style(&sep, "pica-toolbar-sep");
+                    sep.set_size_request(1, 18);
+                    toolbar.pack_start(&sep, false, false, 0);
                 }
+                let b = btn(label, "pica-toolbar-btn");
+                b.set_tooltip_text(Some(tip));
+                if matches!(kind, InlineKind::Link { .. }) {
+                    let app = self.clone();
+                    b.connect_clicked(move |_| app.open_link_dialog(index));
+                } else {
+                    let app = self.clone();
+                    let buf = buffer.clone();
+                    let kind = kind.clone();
+                    b.connect_clicked(move |_| {
+                        let Some((start, end)) = buf.selection_bounds() else {
+                            return;
+                        };
+                        let tag = ensure_tag(&buf, &kind);
+                        if start.has_tag(&tag) {
+                            buf.remove_tag(&tag, &start, &end);
+                        } else {
+                            buf.apply_tag(&tag, &start, &end);
+                        }
+                        app.commit_blocks();
+                    });
+                }
+                toolbar.pack_start(&b, false, false, 0);
             }
             let sep = Box::new(Orientation::Vertical, 0);
             style(&sep, "pica-toolbar-sep");
             sep.set_size_request(1, 18);
             toolbar.pack_start(&sep, false, false, 0);
-            let up = btn("↑", "pica-toolbar-btn");
-            up.set_tooltip_text(Some("Block nach oben"));
-            let app = self.clone();
-            up.connect_clicked(move |_| app.move_block(index, true));
-            let down = btn("↓", "pica-toolbar-btn");
-            down.set_tooltip_text(Some("Block nach unten"));
-            let app = self.clone();
-            down.connect_clicked(move |_| app.move_block(index, false));
-            let del = btn("×", "pica-toolbar-btn");
-            del.set_tooltip_text(Some("Block löschen"));
-            let app = self.clone();
-            del.connect_clicked(move |_| app.delete_block(index));
-            toolbar.pack_start(&up, false, false, 0);
-            toolbar.pack_start(&down, false, false, 0);
-            toolbar.pack_start(&del, false, false, 0);
+            buffer_opt = Some(buffer);
         }
+        let more = btn("…", "pica-toolbar-btn");
+        more.set_tooltip_text(Some("Weitere Formatierungen"));
+        let pop = gtk::Popover::new(Some(&more));
+        style(&pop, "pica-popover");
+        let pbox = Box::new(Orientation::Vertical, 2);
+        pbox.set_margin_start(6);
+        pbox.set_margin_end(6);
+        pbox.set_margin_top(6);
+        pbox.set_margin_bottom(6);
+        if let Some(buffer) = buffer_opt {
+            for (label, kind) in [
+                ("Hochgestellt", InlineKind::Sup),
+                ("Tiefgestellt", InlineKind::Sub),
+                ("Inline-Code", InlineKind::Code),
+            ] {
+                let ib = btn(label, "pica-toolbar-btn");
+                ib.set_halign(Align::Fill);
+                let app = self.clone();
+                let buf = buffer.clone();
+                let pop_ref = pop.clone();
+                ib.connect_clicked(move |_| {
+                    pop_ref.popdown();
+                    let Some((start, end)) = buf.selection_bounds() else {
+                        return;
+                    };
+                    let tag = ensure_tag(&buf, &kind);
+                    if start.has_tag(&tag) {
+                        buf.remove_tag(&tag, &start, &end);
+                    } else {
+                        buf.apply_tag(&tag, &start, &end);
+                    }
+                    app.commit_blocks();
+                });
+                pbox.pack_start(&ib, false, false, 0);
+            }
+            let sep2 = gtk::Separator::new(Orientation::Horizontal);
+            style(&sep2, "pica-hairline");
+            pbox.pack_start(&sep2, false, false, 0);
+        }
+        let up = btn("Block nach oben", "pica-toolbar-btn");
+        up.set_halign(Align::Fill);
+        let app = self.clone();
+        let pop_up = pop.clone();
+        up.connect_clicked(move |_| {
+            pop_up.popdown();
+            app.move_block(index, true);
+        });
+        let down = btn("Block nach unten", "pica-toolbar-btn");
+        down.set_halign(Align::Fill);
+        let app = self.clone();
+        let pop_down = pop.clone();
+        down.connect_clicked(move |_| {
+            pop_down.popdown();
+            app.move_block(index, false);
+        });
+        let del = btn("Block löschen", "pica-toolbar-btn");
+        del.set_halign(Align::Fill);
+        style(&del, "pica-danger");
+        let app = self.clone();
+        let pop_del = pop.clone();
+        del.connect_clicked(move |_| {
+            pop_del.popdown();
+            app.delete_block(index);
+        });
+        pbox.pack_start(&up, false, false, 0);
+        pbox.pack_start(&down, false, false, 0);
+        pbox.pack_start(&del, false, false, 0);
+        pop.add(&pbox);
+        let pop_ref = pop.clone();
+        more.connect_clicked(move |_| {
+            pop_ref.popup();
+        });
+        toolbar.pack_start(&more, false, false, 0);
     }
 
     pub fn commit_blocks(&self) {

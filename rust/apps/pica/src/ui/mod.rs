@@ -56,6 +56,7 @@ pub struct App {
     pub focus_mode: Rc<Cell<bool>>,
     pub active_block: Rc<Cell<usize>>,
     pub selection: Rc<RefCell<Option<(usize, usize)>>>,
+    pub conflict_remote: Rc<RefCell<Option<Article>>>,
     pub suppress: Rc<Cell<bool>>,
     pub in_flight: Rc<Cell<bool>>,
     pub last_edit: Rc<Cell<Option<Instant>>>,
@@ -239,6 +240,47 @@ pub fn text_entry(placeholder: &str, class: &str) -> Entry {
     e
 }
 
+/// TextView wrapped in an overlay whose muted placeholder is visible only
+/// while the buffer is empty.
+pub fn text_area_with_placeholder(
+    placeholder: &str,
+    class: &str,
+    width: i32,
+    height: i32,
+) -> (Overlay, TextView) {
+    let view = TextView::new();
+    view.set_wrap_mode(gtk::WrapMode::WordChar);
+    view.set_left_margin(2);
+    view.set_right_margin(2);
+    view.set_top_margin(2);
+    view.set_bottom_margin(2);
+    view.set_size_request(width, height);
+    style(&view, class);
+    let overlay = Overlay::new();
+    overlay.add(&view);
+    if class == "pica-textarea" {
+        style(&overlay, "pica-textarea-box");
+        style(&view, "pica-textarea-inner");
+    }
+    let hint = lbl(placeholder, "pica-hint");
+    hint.set_halign(Align::Start);
+    hint.set_valign(Align::Start);
+    hint.set_margin_start(8);
+    hint.set_margin_top(7);
+    hint.set_can_focus(false);
+    overlay.add_overlay(&hint);
+    overlay.set_overlay_pass_through(&hint, true);
+    if let Some(buffer) = view.buffer() {
+        let hint_clone = hint.clone();
+        buffer.connect_changed(move |b| {
+            let (s, e) = b.bounds();
+            let text = b.text(&s, &e, false).map(|g| g.to_string()).unwrap_or_default();
+            hint_clone.set_visible(text.is_empty());
+        });
+    }
+    (overlay, view)
+}
+
 impl App {
     pub fn signed_in(&self) -> bool {
         self.client.borrow().is_signed_in() || self.preview
@@ -313,9 +355,17 @@ impl App {
         let status_name = crate::article::status_label_in(&name, &self.cat.borrow().statuses, english());
         self.status_btn.set_label(&format!("{status_name} ▾"));
         let has_article = self.current.borrow().is_some();
-        for b in [&self.focus_btn, &self.preview_btn, &self.export_btn, &self.submit_btn] {
+        let editable = self
+            .current
+            .borrow()
+            .as_ref()
+            .map(|r| r.article.is_editable_content())
+            .unwrap_or(false);
+        for b in [&self.focus_btn, &self.preview_btn, &self.export_btn] {
             b.set_sensitive(has_article);
         }
+        self.submit_btn.set_sensitive(has_article && editable);
+        self.status_btn.set_sensitive(has_article && editable);
         let title = self.header_title();
         self.win.set_title(&format!("Pica — {title}"));
     }
@@ -638,7 +688,9 @@ impl App {
                         });
                     }
                     Ok(wp::UploadResult::Conflict(remote)) => {
-                        app.set_article(remote);
+                        // Keep the local draft untouched and remember the online
+                        // version separately until the writer chooses one.
+                        app.conflict_remote.borrow_mut().replace(remote);
                         let record = app.current.borrow().clone();
                         if let Some(record) = record {
                             app.open_conflict_dialog(record);
@@ -871,6 +923,8 @@ impl App {
                 let sy = ((sh - h) / 2).max(0);
                 let cropped = resized.new_subpixbuf(sx, sy, w, h);
                 let image = gtk::Image::from_pixbuf(Some(&cropped));
+                image.set_halign(Align::Center);
+                image.set_valign(Align::Center);
                 for child in target.children() {
                     target.remove(&child);
                 }
@@ -1034,12 +1088,13 @@ pub fn build_app(
     readonly_banner.set_margin_end(16);
     readonly_banner.set_margin_bottom(8);
     readonly_banner.set_no_show_all(true);
+    style(&readonly_banner, "pica-banner");
     readonly_banner.add(&lbl(
         &tr(
             "Nur lesbar: veröffentlichte oder nicht aus Blöcken bestehende Artikel werden im Browser bearbeitet.",
             "Read only: published articles and classic content are edited in the browser.",
         ),
-        "pica-banner",
+        "pica-banner-text",
     ));
     editor_col.pack_start(&readonly_banner, false, false, 0);
 
@@ -1085,36 +1140,44 @@ pub fn build_app(
     GlassWindow::attach_drag_handle(&win, &controls_row);
     right_rail.pack_start(&controls_row, false, false, 0);
 
-    let tabs_row = Box::new(Orientation::Horizontal, 4);
-    tabs_row.set_margin_start(12);
-    tabs_row.set_margin_end(12);
-    style(&tabs_row, "pica-tabs");
+    let tabs_col = Box::new(Orientation::Vertical, 0);
+    tabs_col.set_margin_start(0);
+    tabs_col.set_margin_end(0);
+    style(&tabs_col, "pica-tabs");
     let mut tab_buttons_vec = Vec::new();
     let mut tab_labels_vec = Vec::new();
     let mut tab_badges_vec = Vec::new();
-    for label in ["Beitrag", "Quellen", "Prüfen", "Notizen", "Versionen"] {
-        let b = gtk::Button::new();
-        b.set_focus_on_click(false);
-        style(&b, "pica-tab");
-        b.set_hexpand(true);
-        let inner = Box::new(Orientation::Horizontal, 3);
-        inner.set_halign(Align::Center);
-        let text = lbl(label, "");
-        let badge = lbl("", "pica-tab-badge");
-        badge.set_no_show_all(true);
-        badge.set_valign(Align::Center);
-        inner.pack_start(&text, false, false, 0);
-        inner.pack_start(&badge, false, false, 0);
-        b.add(&inner);
-        tabs_row.pack_start(&b, true, true, 0);
-        tab_buttons_vec.push(b);
-        tab_labels_vec.push(text);
-        tab_badges_vec.push(badge);
+    let tab_names = ["Beitrag", "Quellen", "Prüfen", "Notizen", "Versionen"];
+    for row_idx in 0..2 {
+        let row = Box::new(Orientation::Horizontal, 0);
+        let indices: Vec<usize> = if row_idx == 0 { vec![0, 1, 2] } else { vec![3, 4] };
+        for &idx in &indices {
+            let b = gtk::Button::new();
+            b.set_focus_on_click(false);
+            style(&b, "pica-tab");
+            b.set_hexpand(true);
+            b.set_size_request(-1, 36);
+            let inner = Box::new(Orientation::Horizontal, 4);
+            inner.set_halign(Align::Center);
+            inner.set_valign(Align::Center);
+            let text = lbl(tab_names[idx], "");
+            let badge = lbl("", "pica-tab-badge");
+            badge.set_no_show_all(true);
+            badge.set_valign(Align::Center);
+            inner.pack_start(&text, false, false, 0);
+            inner.pack_start(&badge, false, false, 0);
+            b.add(&inner);
+            row.pack_start(&b, true, true, 0);
+            tab_buttons_vec.push(b);
+            tab_labels_vec.push(text);
+            tab_badges_vec.push(badge);
+        }
+        tabs_col.pack_start(&row, false, false, 0);
     }
     let tab_buttons: Rc<Vec<Button>> = Rc::new(tab_buttons_vec);
     let tab_labels: Rc<Vec<Label>> = Rc::new(tab_labels_vec);
     let tab_badges: Rc<Vec<Label>> = Rc::new(tab_badges_vec);
-    right_rail.pack_start(&tabs_row, false, false, 0);
+    right_rail.pack_start(&tabs_col, false, false, 0);
 
     let tab_box = Box::new(Orientation::Vertical, 7);
     style(&tab_box, "pica-tabpane");
@@ -1136,7 +1199,8 @@ pub fn build_app(
     stack.add_named(&login_page, "login");
 
     // ── offline overview page ──────────────────────────────────────────────
-    let (offline_page, offline_list, offline_banner) = dialogs::build_offline_page(&win);
+    let (offline_page, offline_list, offline_banner, offline_new_btn, offline_retry_btn) =
+        dialogs::build_offline_page(&win);
     stack.add_named(&offline_page, "offline");
     stack.set_visible_child_name("login");
 
@@ -1158,6 +1222,7 @@ pub fn build_app(
         focus_mode: Rc::new(Cell::new(false)),
         active_block: Rc::new(Cell::new(0)),
         selection: Rc::new(RefCell::new(None)),
+        conflict_remote: Rc::new(RefCell::new(None)),
         suppress: Rc::new(Cell::new(false)),
         in_flight: Rc::new(Cell::new(false)),
         last_edit: Rc::new(Cell::new(None)),
@@ -1200,7 +1265,7 @@ pub fn build_app(
         blocks_box,
         words_lbl,
         readonly_banner,
-        tabs_row,
+        tabs_row: tabs_col,
         tab_buttons: tab_buttons.clone(),
         tab_labels: tab_labels.clone(),
         tab_badges: tab_badges.clone(),
@@ -1468,6 +1533,19 @@ pub fn build_app(
     }
 
     // ── initial state ──────────────────────────────────────────────────────
+    {
+        let app_wire = app.clone();
+        offline_new_btn.connect_clicked(move |_| {
+            app_wire.leave_offline_overview();
+            app_wire.new_article();
+        });
+        let app_retry = app.clone();
+        offline_retry_btn.connect_clicked(move |_| {
+            app_retry.leave_offline_overview();
+            app_retry.load_catalogs_async();
+            app_retry.set_status(&tr("Verbindung wird geprüft …", "Checking connection …"));
+        });
+    }
     if let Some(state) = preview_state {
         app.enter_preview(state);
     } else if app.client.borrow().is_signed_in() {
@@ -1622,8 +1700,8 @@ impl App {
             self.offline_list.pack_start(&card, false, false, 0);
         }
         self.offline_banner.set_text(&tr(
-            "Keine Verbindung. Deine letzten Änderungen: Gespeichert und auf diesem Rechner.",
-            "No connection. Your latest changes: saved on this computer.",
+            "Keine Verbindung. Du kannst weiterschreiben. Gespeichert wird auf diesem Rechner.",
+            "No connection. You can keep writing. Changes are saved on this computer.",
         ));
     }
 }

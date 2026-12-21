@@ -31,8 +31,15 @@ cp -a "$repo/assets" "$share/assets"
 "$gx" "$domain" "
 set -e
 su -s /bin/sh finn -c 'XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop pica-rust-test 2>/dev/null || true' || true
-pkill -x finn-pica 2>/dev/null || true
-sleep 0.5
+fd=0; for p in \$(pgrep -x finn-pica); do kill -9 \$p 2>/dev/null || true; fd=1; done
+if [ ! -f /run/finn/login-user ]; then printf 'finn\n1000\n' > /run/finn/login-user; chmod 644 /run/finn/login-user; fi
+systemctl stop finn-greeter.service 2>/dev/null || true
+if ! systemctl is-active --quiet finn-shell.service; then
+  /usr/local/libexec/finn-login-auth --clear-lock-state 2>/dev/null || true
+  systemctl start finn-session.service 2>/dev/null || true
+  systemctl start finn-shell.service 2>/dev/null || true
+  sleep 10
+fi
 rm -rf $guest_dir && mkdir -p $guest_dir
 cp -a /mnt/hostshare/pica-rust/. $guest_dir/
 chown -R finn:finn $guest_dir
@@ -42,7 +49,7 @@ su -s /bin/sh finn -c 'XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --unit=
   -p StandardOutput=append:$guest_dir/pica.log -p StandardError=append:$guest_dir/pica.log \
   $guest_dir/finn-pica --preview $screen'
 for _ in \$(seq 1 60); do pgrep -x finn-pica >/dev/null && break; sleep 0.1; done
-sleep 3
+sleep 9
 pgrep -a finn-pica || { cat $guest_dir/pica.log; exit 1; }
 " 40
 

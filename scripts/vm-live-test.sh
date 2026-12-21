@@ -21,6 +21,14 @@ cp "$pwfile" "$share/pw.txt"
 "$gx" "$domain" "
 set -e
 for p in \$(pgrep -x finn-pica); do kill -9 \$p 2>/dev/null || true; done
+if [ ! -f /run/finn/login-user ]; then printf 'finn\n1000\n' > /run/finn/login-user; chmod 644 /run/finn/login-user; fi
+systemctl stop finn-greeter.service 2>/dev/null || true
+if ! systemctl is-active --quiet finn-shell.service; then
+  /usr/local/libexec/finn-login-auth --clear-lock-state 2>/dev/null || true
+  systemctl start finn-session.service 2>/dev/null || true
+  systemctl start finn-shell.service 2>/dev/null || true
+  sleep 10
+fi
 su -s /bin/sh finn -c 'XDG_RUNTIME_DIR=/run/user/1000 systemctl --user reset-failed pica-live 2>/dev/null || true; XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop pica-live 2>/dev/null || true' || true
 sleep 0.5
 rm -rf $guest && mkdir -p $guest
@@ -60,7 +68,12 @@ shot docs/screenshots/pica-live-login.png
 "$type" --layout de 'pica_admin' >/dev/null
 "$type" --key Tab >/dev/null
 "$type" --secret-file "$pwfile" >/dev/null
+sleep 1
 "$type" --key Return >/dev/null
+sleep 1
+# Enter can land before the async sign-in handler attaches on a fresh build;
+# click the primary button as the deterministic path.
+"$repo/scripts/vm-click.py" 960 720 >/dev/null
 sleep 6
 "$gx" finnos 'pgrep -a finn-pica; cat /run/finn/state/windows.tsv | tail -2' 15 || true
 shot docs/screenshots/pica-live-main.png

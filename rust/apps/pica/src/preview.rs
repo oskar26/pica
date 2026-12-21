@@ -15,7 +15,7 @@ pub struct PreviewState {
     pub list: Vec<Article>,
     pub signed_in: bool,
     pub statuses: Vec<StatusOption>,
-    pub revision: Option<Revision>,
+    pub revisions: Vec<Revision>,
     pub notes: Vec<Note>,
     pub media: Vec<MediaItem>,
 }
@@ -70,11 +70,11 @@ fn demo_content() -> String {
 }
 
 fn flatlist_content() -> String {
-    "<!-- wp:paragraph -->\n<p>Erster Punkt</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Erster Punkt</li><li>Zweiter Punkt</li></ul>\n<!-- /wp:list -->".into()
+    "<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item --><li>Erster Punkt</li><!-- /wp:list-item --><!-- wp:list-item --><li>Zweiter Punkt</li><!-- /wp:list-item --></ul>\n<!-- /wp:list -->".into()
 }
 
 fn nestedlist_content() -> String {
-    "<!-- wp:paragraph -->\n<p>Verschachtelte Listen: das Eine steht zwischen zwei Zeilen.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Erster Punkt<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Ein Punkt mit bloßem Zeilenumbruch</li>\n<!-- /wp:list-item --></ul></li>\n<!-- /wp:list-item -->\n<!-- wp:list-item -->\n<li>Zweiter Punkt</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->\n\n<!-- wp:list {\"ordered\":true} -->\n<ol class=\"wp-block-list\"><li>Erster Schritt</li><li>Zweiter Schritt</li></ol>\n<!-- /wp:list -->".into()
+    "<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Erster Punkt<ul class=\"wp-block-list\"><li>Unterpunkt mit Beleg</li><li>Zweiter Unterpunkt</li></ul></li><li>Zweiter Punkt</li></ul>\n<!-- /wp:list -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Flache Liste, bearbeitbar</li><li>Zweiter Eintrag</li></ul>\n<!-- /wp:list -->".into()
 }
 
 fn demo_article() -> Article {
@@ -100,7 +100,7 @@ fn demo_article() -> Article {
             link: String::new(),
         },
         featured_image_alt: String::new(),
-        last_remote_modified: "2026-12-19T09:41:00".into(),
+        last_remote_modified: "2026-12-19T17:12:00".into(),
         link: "https://deine-zeitung.de/?p=118".into(),
         ppma_authors: vec![1, 2],
         sources: vec![Source {
@@ -223,14 +223,32 @@ pub fn build(screen: &str) -> PreviewState {
         _ => {}
     }
     let list = demo_list();
-    let revision = Revision {
-        id: 77,
-        modified: "2026-12-18T17:12:00".into(),
-        title: "Die neue Mensa.".into(),
-        content: "<!-- wp:paragraph -->\n<p>Hier steht der Einstieg: warum es geht und warum es alle betrifft.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p>Ein alter Absatz (von der Online-Fassung).</p>\n<!-- /wp:paragraph -->".into(),
-        excerpt: String::new(),
-        author: 2,
-    };
+    let revisions = vec![
+        Revision {
+            id: 142,
+            modified: "2026-12-09T09:12:00".into(),
+            title: "Die neue Mensa.".into(),
+            content: "<!-- wp:paragraph -->\n<p>Hier steht der Einstieg: worum es geht und warum es alles betrifft.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p>Die Mensa öffnet ab Montag um 11:45 Uhr.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p>Der Andrang ist in der ersten Pause am größten.</p>\n<!-- /wp:paragraph -->".into(),
+            excerpt: "Die Mensa öffnet ab Montag später.".into(),
+            author: 3,
+        },
+        Revision {
+            id: 138,
+            modified: "2026-12-08T17:40:00".into(),
+            title: "Die neue Mensa.".into(),
+            content: "<!-- wp:paragraph -->\n<p>Hier steht der Einstieg: worum es geht und warum es alles betrifft.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p>Die Mensa öffnet um 11:30 Uhr.</p>\n<!-- /wp:paragraph -->".into(),
+            excerpt: "Erster Entwurf der Mensa-Reportage.".into(),
+            author: 2,
+        },
+        Revision {
+            id: 131,
+            modified: "2026-12-07T11:05:00".into(),
+            title: "Mensa (Entwurf)".into(),
+            content: "<!-- wp:paragraph -->\n<p>Notizen und erste Gliederung.</p>\n<!-- /wp:paragraph -->".into(),
+            excerpt: "Notizen und erste Gliederung.".into(),
+            author: 2,
+        },
+    ];
     let notes = vec![
         Note {
             id: 31,
@@ -238,35 +256,57 @@ pub fn build(screen: &str) -> PreviewState {
             author: "Redaktion".into(),
             text: "Bitte die Zahl der Essensausgabe prüfen.".into(),
             resolved: false,
-            date: "2026-12-19T09:12:00".into(),
+            date: "2026-12-19T18:12:00".into(),
         },
         Note {
             id: 32,
             parent: 31,
-            author: "Name Eins".into(),
-            text: "Steht im Absatz zur großen Pause.".into(),
+            author: "Redaktion".into(),
+            text: "Danke, die Quelle ist jetzt im Text ergänzt.".into(),
             resolved: false,
-            date: "2026-12-19T09:20:00".into(),
+            date: "2026-12-19T18:20:00".into(),
         },
     ];
     let media = vec![
         MediaItem {
-            id: 42,
-            url: "https://deine-zeitung.de/wp-content/uploads/2026/12/ausgabe.jpg".into(),
-            alt: "Die Essensausgabe in der großen Pause".into(),
-            caption: "Die Essensausgabe in der großen Pause.".into(),
-            title: "ausgabe.jpg".into(),
+            id: 41,
+            url: "https://deine-zeitung.de/wp-content/uploads/2026/12/mensa.jpg".into(),
+            alt: "Der Eingang der Mensa am Morgen.".into(),
+            caption: "Der Eingang der Mensa am Morgen.".into(),
+            title: "Mensa-Eingang".into(),
             width: 760,
             height: 506,
+            mime: "image/jpeg".into(),
+        },
+        MediaItem {
+            id: 42,
+            url: "https://deine-zeitung.de/wp-content/uploads/2026/12/ausgabe.jpg".into(),
+            alt: "Die Essensausgabe in der großen Pause.".into(),
+            caption: "Die Essensausgabe in der großen Pause.".into(),
+            title: "Essensausgabe".into(),
+            width: 760,
+            height: 506,
+            mime: "image/jpeg".into(),
         },
         MediaItem {
             id: 43,
             url: "https://deine-zeitung.de/wp-content/uploads/2026/12/mensa.jpg".into(),
-            alt: "Neue Mensa".into(),
-            caption: "Blick in die neue Mensa.".into(),
-            title: "mensa.jpg".into(),
+            alt: "Der Speiseplan der Woche.".into(),
+            caption: "Der Speiseplan der Woche.".into(),
+            title: "Speiseplan".into(),
             width: 760,
             height: 506,
+            mime: "image/png".into(),
+        },
+        MediaItem {
+            id: 44,
+            url: String::new(),
+            alt: String::new(),
+            caption: String::new(),
+            title: "Mensa-Reportage (PDF)".into(),
+            width: 0,
+            height: 0,
+            mime: "application/pdf".into(),
         },
     ];
     PreviewState {
@@ -277,7 +317,7 @@ pub fn build(screen: &str) -> PreviewState {
         list,
         signed_in,
         statuses,
-        revision: Some(revision),
+        revisions,
         notes,
         media,
     }

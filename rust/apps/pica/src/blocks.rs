@@ -440,9 +440,8 @@ pub fn editable(block: &Block) -> bool {
         return false;
     }
     match block.name.as_str() {
-        "core/list" | "core/quote" | "core/pullquote" | "core/list-item" => {
-            !has_real_inner_blocks(block)
-        }
+        "core/list" => !list_is_nested(block),
+        "core/quote" | "core/pullquote" | "core/list-item" => !has_real_inner_blocks(block),
         "core/separator" | "core/spacer" | "core/image" => true,
         other => is_editable_name(other),
     }
@@ -1705,6 +1704,94 @@ pub fn image_has_credit(block: &Block) -> bool {
 
 
 /// Plain item texts of a list block, in source order.
+/// Parse a list block into (depth, marker, text) rows. Depth 0 is the top
+/// list; nested lists increase it by one. WordPress block comments are skipped.
+pub fn list_lines(html: &str) -> Vec<(usize, String, String)> {
+    let mut lines: Vec<(usize, String, String)> = Vec::new();
+    let lower = html.to_ascii_lowercase();
+    let mut stack: Vec<(bool, usize)> = Vec::new();
+    let mut current: Option<(usize, String, String)> = None;
+    let flush = |current: &mut Option<(usize, String, String)>,
+                 lines: &mut Vec<(usize, String, String)>| {
+        if let Some((depth, marker, text)) = current.take() {
+            let clean = plain_text(&text)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !clean.is_empty() {
+                lines.push((depth, marker, clean));
+            }
+        }
+    };
+    let mut i = 0usize;
+    while i < lower.len() {
+        if lower[i..].starts_with("<!--") {
+            if let Some(end) = lower[i..].find("-->") {
+                i += end + 3;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if lower[i..].starts_with("<ul") || lower[i..].starts_with("<ol") {
+            flush(&mut current, &mut lines);
+            stack.push((lower[i..].starts_with("<ol"), 0));
+            i = lower[i..].find('>').map(|o| i + o + 1).unwrap_or(i + 3);
+            continue;
+        }
+        if lower[i..].starts_with("</ul") || lower[i..].starts_with("</ol") {
+            flush(&mut current, &mut lines);
+            stack.pop();
+            i = lower[i..].find('>').map(|o| i + o + 1).unwrap_or(i + 4);
+            continue;
+        }
+        if lower[i..].starts_with("<li") {
+            flush(&mut current, &mut lines);
+            let depth = stack.len().saturating_sub(1);
+            let marker = if let Some((ordered, counter)) = stack.last_mut() {
+                if *ordered {
+                    *counter += 1;
+                    format!("{}.", *counter)
+                } else {
+                    "•".to_string()
+                }
+            } else {
+                "•".to_string()
+            };
+            i = lower[i..].find('>').map(|o| i + o + 1).unwrap_or(i + 3);
+            current = Some((depth, marker, String::new()));
+            continue;
+        }
+        if lower[i..].starts_with("</li") {
+            flush(&mut current, &mut lines);
+            i = lower[i..].find('>').map(|o| i + o + 1).unwrap_or(i + 5);
+            continue;
+        }
+        if lower[i..].starts_with('<') {
+            if let Some(end) = lower[i..].find('>') {
+                i += end + 1;
+            } else {
+                break;
+            }
+            continue;
+        }
+        let next = lower[i..].find('<').map(|o| i + o).unwrap_or(lower.len());
+        if let Some((_, _, text)) = current.as_mut() {
+            text.push_str(&html[i..next]);
+        }
+        i = next;
+    }
+    flush(&mut current, &mut lines);
+    lines
+}
+
+pub fn list_is_nested(block: &Block) -> bool {
+    if block.name != "core/list" {
+        return false;
+    }
+    list_lines(&block.inner_html).iter().any(|(depth, _, _)| *depth > 0)
+}
+
 pub fn list_items(block: &Block) -> Vec<String> {
     editable_text(block)
         .lines()
@@ -1855,7 +1942,10 @@ mod tests {
     fn list_edit_writes_items() {
         let content = "<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>Eins</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->";
         let (blocks, _) = parse_blocks(content);
-        assert!(!editable(&blocks[0]), "nested list items stay read-only");
+        assert!(editable(&blocks[0]), "flat list-item delimiters stay editable");
+        let nested = "<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Eins<ul class=\"wp-block-list\"><li>Unterpunkt</li></ul></li></ul>\n<!-- /wp:list -->";
+        let (nested_blocks, _) = parse_blocks(nested);
+        assert!(!editable(&nested_blocks[0]), "nested lists stay read-only");
         let legacy = "<!-- wp:list -->\n<ul class=\"wp-block-list\"><li>Eins</li><li>Zwei</li></ul>\n<!-- /wp:list -->";
         let (mut blocks, _) = parse_blocks(legacy);
         assert!(editable(&blocks[0]));

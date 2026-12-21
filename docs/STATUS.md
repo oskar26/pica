@@ -1,9 +1,9 @@
 # Pica status
 
-State: 2026-12-20, version 0.1.2-dev. The first Rust release (0.1.1) was
-withdrawn; the 1:1 port of the Qt UI and feature set is in progress (see
-PLAN.md section 0). Reference screens from the Qt app in the FinnOS VM are in
-docs/reference/.
+State: 2026-12-21, version 0.1.2-dev. The first Rust release (0.1.1) was
+withdrawn; the 1:1 port of the Qt UI and feature set is feature-complete and
+verified in the FinnOS VM (see PLAN.md section 0). Reference screens from the
+Qt app are in docs/reference/, current captures in docs/screenshots/.
 
 This page records what was checked for the 0.1.1 tree and what was not. It
 replaces the Qt prototype notes; the old status text stays in the FinnOS
@@ -19,8 +19,10 @@ guest and captures the window with `virsh screenshot`.
 | --- | --- | --- |
 | Unit tests | `cargo test --offline` | 63 passed, 0 failed |
 | Release build | `cargo build --release --offline` | binary prints `finn-pica 0.1.2-dev` |
-| VM preview screens | `scripts/vm-test.sh` for 16 screens | all 16 render real UI, 1620x1020 crops |
-| Design comparison | editor crop against `docs/reference/editor.png` | left rail 220, right rail 300, white canvas, blue buttons, dark search, toolbar match the reference layout |
+| VM preview screens | `scripts/vm-test.sh` for 16 screens | all 16 render real UI, 1620x1020 crops, vision-QA checked |
+| Design comparison | side-by-side against `docs/reference/*.png` | two-row tab bar (3 + 2), three-column inserter, 960x520 image dialog, 760x580 media grid, 820x360 conflict dialog, notes composer, line diff revisions, read-only banner and offline actions match the Qt layout |
+| Live engine | `finn-pica --selftest-live` in VM | 17/17 PASS (discover, sign-in, posts, notes, revisions, statuses, categories, media upload, draft, submit, export) |
+| Live UI | `scripts/vm-live-test.sh` via QMP typing/click | login through UI, new draft "VM Live Test" created and saved as post #6384 |
 | Archive | `scripts/package.sh` (0.1.1 run) | signed archive verifies with `finn-sdk verify` |
 
 Implemented in this port:
@@ -32,12 +34,15 @@ Implemented in this port:
   five status groups with counts, article cards with badge, account footer
 - header: save dot with state and time, site/user line, status dropdown,
   Fokus, Vorschau, Exportieren, blue "Zur Prüfung einreichen"
-- editor: title, byline, inline formatting toolbar (B, I, S, Link,
-  Markieren, Code, Fußnote) plus move/delete; inline HTML round trip via
-  character formats; image block with caption, credit state and warning;
-  quote with citation; locked blocks stay verbatim; footnotes block; block
-  inserter dialog with search and two groups; word/read-time line
-- right rail: Beitrag (featured image with credit state, authors with
+- editor: title, byline, selection toolbar (B, I, S | Link, Markieren,
+  Fußnote | … overflow with super/sub, inline code, block move/delete);
+  inline HTML round trip via character formats; image block with caption,
+  credit state and warning; quote with citation; locked blocks stay verbatim;
+  footnotes block; three-column block inserter (Text, Medien, Gliederung und
+  Quellen) with search and keyboard hint; nested-list indentation and editable
+  flat lists; word/read-time line
+- right rail: two-row tab bar (3 + 2) for Beitrag, Quellen, Prüfen, Notizen,
+  Versionen; Beitrag (featured image with credit state, authors with
   reorder/remove, categories, series, tags with add/remove, excerpt),
   Quellen (source list toggle, add/edit sources, insert footnote marker),
   Prüfen (required/hint items, check and submit), Notizen (threaded notes

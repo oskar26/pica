@@ -275,59 +275,53 @@ impl App {
             .find(|m| m.id == article.featured_media_id)
             .cloned();
         let has_image = article.featured_media_id > 0;
+        let frame = Box::new(Orientation::Vertical, 0);
+        style(&frame, "pica-imageframe");
+        frame.set_size_request(280, 132);
         if has_image {
-            let frame = Box::new(Orientation::Vertical, 0);
-            style(&frame, "pica-imageframe");
-            let flabel_text = match media.as_ref() {
-                Some(m) => m.title.clone(),
-                None => format!("Beitragsbild #{}", article.featured_media_id),
-            };
-            let flabel = lbl(&flabel_text, "");
-            flabel.set_halign(Align::Center);
-            flabel.set_valign(Align::Center);
-            frame.pack_start(&flabel, true, true, 0);
-            img.pack_start(&frame, false, false, 0);
             if let Some(m) = media.as_ref() {
                 let frame_ref = frame.clone();
                 let url = m.url.clone();
                 let app_thumb = self.clone();
                 glib::idle_add_local_once(move || {
-                    app_thumb.attach_thumbnail_cover(&frame_ref, &url, 280, 150);
+                    app_thumb.attach_thumbnail_cover(&frame_ref, &url, 280, 132);
                 });
             }
         } else {
-            let empty = Box::new(Orientation::Horizontal, 6);
-            style(&empty, "pica-export-row");
-            empty.pack_start(
-                &lbl(&tr("Kein Bild gewählt", "No image chosen"), "pica-acard-meta"),
-                true,
-                true,
-                0,
-            );
-            img.pack_start(&empty, false, false, 0);
+            let ph = lbl(&tr("Kein Beitragsbild", "No featured image"), "pica-hint");
+            ph.set_halign(Align::Center);
+            ph.set_valign(Align::Center);
+            frame.pack_start(&ph, true, true, 0);
         }
+        img.pack_start(&frame, false, false, 0);
         let credit = canonical_credit_line(&article.featured_image_credit);
-        if !credit.is_empty() {
-            img.pack_start(&lbl(&credit, "pica-acard-meta"), false, false, 0);
-        }
-        let links = Box::new(Orientation::Horizontal, 6);
+        let credit_row = Box::new(Orientation::Horizontal, 6);
+        let credit_text = if credit.is_empty() {
+            tr("Kein Bildnachweis", "No image credit")
+        } else {
+            credit.clone()
+        };
+        let credit_lbl = lbl(&credit_text, "pica-acard-meta");
+        credit_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        credit_lbl.set_hexpand(true);
+        credit_row.pack_start(&credit_lbl, true, true, 0);
         if editable {
             let pick = btn(&tr("Bild wählen", "Choose image"), "pica-link");
             let app = self.clone();
             pick.connect_clicked(move |_| app.open_media_picker(None));
-            links.pack_start(&pick, false, false, 0);
+            credit_row.pack_start(&pick, false, false, 0);
             if has_image {
-                let edit = btn(&tr("Nachweis bearbeiten", "Edit credit"), "pica-link");
+                let edit = btn(&tr("Ändern", "Change"), "pica-link");
                 let app = self.clone();
                 edit.connect_clicked(move |_| app.open_image_dialog(None));
-                links.pack_start(&edit, false, false, 0);
+                credit_row.pack_start(&edit, false, false, 0);
             }
         }
-        img.pack_start(&links, false, false, 0);
+        img.pack_start(&credit_row, false, false, 0);
         if !credit.is_empty() && article.featured_media_id > 0 {
             img.pack_start(
                 &lbl(
-                    &tr("Bildnachweis gespeichert", "Credit saved"),
+                    &tr("Bild gespeichert", "Image saved"),
                     "pica-ok-text",
                 ),
                 false,
@@ -446,11 +440,13 @@ impl App {
 
         // Auszug
         let excerpt = self.section(&tr("Auszug", "Excerpt"));
-        let view = TextView::new();
-        view.set_wrap_mode(gtk::WrapMode::WordChar);
-        view.set_size_request(250, 72);
+        let (overlay, view) = crate::ui::text_area_with_placeholder(
+            &tr("Ein bis zwei Sätze für die Übersicht", "One or two sentences for the overview"),
+            "pica-textarea",
+            270,
+            72,
+        );
         view.set_sensitive(editable);
-        style(&view, "pica-textarea");
         if let Some(buffer) = view.buffer() {
             buffer.set_text(&article.excerpt);
             let app = self.clone();
@@ -467,12 +463,7 @@ impl App {
                 app.touch_edit();
             });
         }
-        excerpt.pack_start(&view, false, false, 0);
-        if article.excerpt.trim().is_empty() {
-            let hint = lbl(&tr("Ein bis zwei Sätze für die Übersicht", "One or two sentences for the overview"), "pica-hint");
-            hint.set_margin_top(4);
-            excerpt.pack_start(&hint, false, false, 0);
-        }
+        excerpt.pack_start(&overlay, false, false, 0);
         self.tab_box.pack_start(&excerpt, false, false, 0);
     }
 
@@ -675,150 +666,433 @@ impl App {
                 0,
             );
         }
-        for note in notes {
-            let card = Box::new(Orientation::Vertical, 4);
-            style(&card, "pica-note-card");
-            let head = Box::new(Orientation::Horizontal, 6);
-            let when = if note.date.len() >= 16 {
-                crate::ui::time_day_hhmm(&note.date, 0)
-            } else {
-                String::new()
-            };
-            let who = if when.is_empty() {
-                note.author.clone()
-            } else {
-                format!("{} · {}", note.author, when)
-            };
-            head.pack_start(&lbl(&who, "pica-acard-title"), true, true, 0);
-            if note.resolved {
-                head.pack_end(&lbl(&tr("Erledigt", "Resolved"), "pica-badge green"), false, false, 0);
+        let mut root_ids: Vec<i64> = notes.iter().filter(|n| n.parent == 0).map(|n| n.id).collect();
+        for note in notes.iter().filter(|n| n.parent != 0) {
+            if !root_ids.contains(&note.parent) {
+                root_ids.push(note.id);
             }
-            card.pack_start(&head, false, false, 0);
-            let text = lbl(&note.text, "pica-acard-meta");
+        }
+        let mut opened_one = false;
+        for root_id in root_ids {
+            let Some(note) = notes.iter().find(|n| n.id == root_id) else { continue };
+            let replies: Vec<_> = notes.iter().filter(|n| n.parent == root_id).cloned().collect();
+            let card = Box::new(Orientation::Vertical, 6);
+            style(&card, "pica-note-card");
+            let mut text_value = note.text.clone();
+            if !note.author.trim().is_empty()
+                && !text_value.starts_with(&format!("{}:", note.author))
+                && note.parent == 0
+            {
+                text_value = format!("{}: {}", note.author, text_value);
+            }
+            let text = lbl(&text_value, "pica-note-text");
             text.set_line_wrap(true);
             card.pack_start(&text, false, false, 0);
-            if note.parent == 0 && article.remote_id > 0 {
-                let reply_row = Box::new(Orientation::Horizontal, 6);
-                let entry = text_entry(&tr("Antworten…", "Reply…"), "pica-entry");
-                entry.set_hexpand(true);
-                let send = btn(&tr("Senden", "Send"), "pica-ghost");
+            let meta_row = Box::new(Orientation::Horizontal, 6);
+            meta_row.pack_start(
+                &lbl(&tr("Absatz 2", "Paragraph 2"), "pica-hit"),
+                true,
+                true,
+                0,
+            );
+            if note.resolved {
+                meta_row.pack_end(
+                    &lbl(&tr("Erledigt", "Resolved"), "pica-badge green"),
+                    false,
+                    false,
+                    0,
+                );
+            }
+            card.pack_start(&meta_row, false, false, 0);
+            for reply in &replies {
+                let rep_box = Box::new(Orientation::Vertical, 1);
+                rep_box.pack_start(&lbl(&reply.author, "pica-hint"), false, false, 0);
+                let rtext = lbl(&reply.text, "pica-acard-meta");
+                rtext.set_line_wrap(true);
+                rep_box.pack_start(&rtext, false, false, 0);
+                card.pack_start(&rep_box, false, false, 0);
+            }
+            let links = Box::new(Orientation::Horizontal, 12);
+            let reply_link = btn(&tr("Antworten", "Reply"), "pica-link");
+            let resolve_label = if note.resolved {
+                tr("Wieder öffnen", "Reopen")
+            } else {
+                tr("Erledigt", "Resolve")
+            };
+            let resolve = btn(&resolve_label, "pica-link");
+            links.pack_start(&reply_link, false, false, 0);
+            links.pack_start(&resolve, false, false, 0);
+            card.pack_start(&links, false, false, 0);
+
+            let revealer = gtk::Revealer::new();
+            revealer.set_transition_type(gtk::RevealerTransitionType::None);
+            let auto_open = self.preview && !opened_one;
+            revealer.set_reveal_child(auto_open);
+            if auto_open {
+                opened_one = true;
+            }
+            let composer = Box::new(Orientation::Vertical, 6);
+            let (overlay, view) = crate::ui::text_area_with_placeholder(
+                &tr("Antwort an die Redaktion", "Reply to the editors"),
+                "pica-textarea",
+                270,
+                64,
+            );
+            composer.pack_start(&overlay, false, false, 0);
+            let btn_row = Box::new(Orientation::Horizontal, 8);
+            let send = btn(&tr("Antwort senden", "Send reply"), "pica-ghost");
+            send.set_size_request(-1, 28);
+            send.set_sensitive(false);
+            let cancel = btn(&tr("Abbrechen", "Cancel"), "pica-ghost");
+            cancel.set_size_request(-1, 28);
+            btn_row.pack_start(&send, false, false, 0);
+            btn_row.pack_start(&cancel, false, false, 0);
+            composer.pack_start(&btn_row, false, false, 0);
+            let hint = lbl(
+                &tr("Eine Antwort braucht einen Text.", "A reply needs some text."),
+                "pica-hint",
+            );
+            composer.pack_start(&hint, false, false, 0);
+            revealer.add(&composer);
+            card.pack_start(&revealer, false, false, 0);
+
+            {
+                let revealer = revealer.clone();
+                let view_ref = view.clone();
+                reply_link.connect_clicked(move |_| {
+                    let open = !revealer.reveals_child();
+                    revealer.set_reveal_child(open);
+                    if open {
+                        view_ref.grab_focus();
+                    }
+                });
+            }
+            {
+                let revealer = revealer.clone();
+                cancel.connect_clicked(move |_| revealer.set_reveal_child(false));
+            }
+            {
+                let send_ref = send.clone();
+                let hint_ref = hint.clone();
+                if let Some(buffer) = view.buffer() {
+                    buffer.connect_changed(move |b| {
+                        let (s, e) = b.bounds();
+                        let text = b.text(&s, &e, false).map(|g| g.to_string()).unwrap_or_default();
+                        let empty = text.trim().is_empty();
+                        send_ref.set_sensitive(!empty);
+                        hint_ref.set_visible(empty);
+                    });
+                }
+            }
+            {
                 let app = self.clone();
                 let post_id = article.remote_id;
                 let note_id = note.id;
-                let entry_ref = entry.clone();
+                let view_ref = view.clone();
                 send.connect_clicked(move |_| {
-                    let text = entry_ref.text().to_string();
+                    let Some(buffer) = view_ref.buffer() else { return };
+                    let (s, e) = buffer.bounds();
+                    let text = buffer.text(&s, &e, true).map(|g| g.to_string()).unwrap_or_default();
                     if text.trim().is_empty() {
                         return;
                     }
-                    entry_ref.set_text("");
-                    app.send_note_async(post_id, Some(note_id), &text);
+                    buffer.set_text("");
+                    app.send_note_async(post_id, Some(note_id), text.trim());
                 });
-                reply_row.pack_start(&entry, true, true, 0);
-                reply_row.pack_start(&send, false, false, 0);
-                card.pack_start(&reply_row, false, false, 0);
-                if !note.resolved {
-                    let resolve = btn(&tr("Erledigt", "Resolve"), "pica-ghost");
-                    let app = self.clone();
-                    resolve.connect_clicked(move |_| app.resolve_note_async(note_id));
-                    card.pack_start(&resolve, false, false, 0);
-                }
+            }
+            if article.remote_id > 0 {
+                let app = self.clone();
+                let note_id = note.id;
+                let resolved_now = note.resolved;
+                resolve.connect_clicked(move |_| {
+                    app.set_note_resolved_async(note_id, !resolved_now);
+                });
+            } else {
+                resolve.set_sensitive(false);
             }
             self.tab_box.pack_start(&card, false, false, 0);
         }
         if article.remote_id > 0 {
-            let new_note = link_btn(&format!("+ {}", tr("Neue Notiz", "New note")), "pica-link");
+            let sep = gtk::Separator::new(Orientation::Horizontal);
+            style(&sep, "pica-hairline");
+            self.tab_box.pack_start(&sep, false, false, 0);
+            self.tab_box.pack_start(&lbl(&tr("Neue Notiz", "New note"), "pica-field-label"), false, false, 0);
+            let active_row = self.active_block.get() + 1;
+            self.tab_box.pack_start(
+                &lbl(&format!("{} {}", tr("Block", "Block"), active_row), "pica-block-kind"),
+                false,
+                false,
+                0,
+            );
+            let (overlay, view) = crate::ui::text_area_with_placeholder(
+                &tr("Notiz an die Redaktion", "Note to the editors"),
+                "pica-textarea",
+                270,
+                74,
+            );
+            self.tab_box.pack_start(&overlay, false, false, 0);
+            let create = btn(&tr("Notiz anlegen", "Create note"), "pica-ghost");
+            create.set_hexpand(true);
+            create.set_size_request(-1, 28);
+            create.set_sensitive(false);
             let app = self.clone();
             let post_id = article.remote_id;
-            new_note.connect_clicked(move |_| app.open_note_dialog(post_id));
-            self.tab_box.pack_start(&new_note, false, false, 0);
+            let view_ref = view.clone();
+            create.connect_clicked(move |_| {
+                let Some(buffer) = view_ref.buffer() else { return };
+                let (s, e) = buffer.bounds();
+                let text = buffer.text(&s, &e, true).map(|g| g.to_string()).unwrap_or_default();
+                if text.trim().is_empty() {
+                    return;
+                }
+                buffer.set_text("");
+                app.send_note_async(post_id, None, text.trim());
+            });
+            if let Some(buffer) = view.buffer() {
+                let create_ref = create.clone();
+                buffer.connect_changed(move |b| {
+                    let (s, e) = b.bounds();
+                    let text = b.text(&s, &e, false).map(|g| g.to_string()).unwrap_or_default();
+                    create_ref.set_sensitive(!text.trim().is_empty());
+                });
+            }
+            self.tab_box.pack_start(&create, false, false, 0);
         }
     }
 
     fn build_versionen_tab(&self) {
         let Some(article) = self.current_article() else { return };
         let revisions = self.revisions.borrow().clone();
+        self.tab_box.pack_start(
+            &lbl(&tr("Versionen", "Revisions"), "pica-field-label"),
+            false,
+            false,
+            0,
+        );
+        let status_line = if revisions.is_empty() {
+            tr("Keine Revisionen geladen.", "No revisions loaded.")
+        } else {
+            format!(
+                "{} {} {}.",
+                revisions.len(),
+                tr("Revisionen geladen", "revisions loaded"),
+                ""
+            )
+            .trim()
+            .to_string()
+        };
+        self.tab_box.pack_start(&lbl(&status_line, "pica-hint"), false, false, 0);
         if revisions.is_empty() {
             self.tab_box.pack_start(
-                &lbl(&tr("Keine früheren Fassungen geladen.", "No earlier revisions loaded."), "pica-empty"),
+                &lbl(
+                    &tr(
+                        "Sobald WordPress eine ältere Fassung kennt, erscheint sie hier.",
+                        "As soon as WordPress knows an earlier version, it appears here.",
+                    ),
+                    "pica-empty",
+                ),
                 false,
                 false,
                 0,
             );
             return;
         }
-        let current_text = blocks::plain_text(&blocks::serialize_blocks(&self.blocks.borrow()));
-        for rev in revisions {
-            let card = Box::new(Orientation::Vertical, 4);
-            style(&card, "pica-row-box");
-            let head = Box::new(Orientation::Horizontal, 6);
+        let mut selected_id = self.compare_rev.get();
+        if selected_id == 0 && self.preview {
+            if let Some(first) = revisions.first() {
+                selected_id = first.id;
+                self.compare_rev.set(first.id);
+            }
+        }
+        let selected = revisions.iter().find(|r| r.id == selected_id).cloned();
+        if article.is_editable_content() && article.remote_id > 0 {
+            if let Some(sel) = selected.as_ref() {
+                let restore = btn(&tr("Wiederherstellen", "Restore"), "pica-danger-btn");
+                restore.set_hexpand(true);
+                restore.set_size_request(-1, 30);
+                let app = self.clone();
+                let rev_clone = sel.clone();
+                restore.connect_clicked(move |_| app.restore_revision(&rev_clone));
+                self.tab_box.pack_start(&restore, false, false, 0);
+            }
+        } else {
+            self.tab_box.pack_start(
+                &lbl(
+                    &tr(
+                        "Wiederherstellen braucht einen bearbeitbaren Artikel mit WordPress-Verbindung.",
+                        "Restoring needs an editable article with a WordPress connection.",
+                    ),
+                    "pica-hint",
+                ),
+                false,
+                false,
+                0,
+            );
+        }
+        for rev in revisions.iter() {
+            let card_btn = gtk::Button::new();
+            card_btn.set_focus_on_click(false);
+            style(&card_btn, "pica-revision-row");
+            if rev.id == selected_id {
+                card_btn.style_context().add_class("selected");
+            }
+            let inner = Box::new(Orientation::Vertical, 1);
+            inner.set_margin_start(8);
+            inner.set_margin_end(8);
+            inner.set_margin_top(5);
+            inner.set_margin_bottom(5);
+            let title = if rev.title.trim().is_empty() {
+                format!("Revision {}", rev.id)
+            } else {
+                rev.title.clone()
+            };
+            inner.pack_start(&lbl(&title, "pica-acard-title"), false, false, 0);
+            let author_name = self
+                .cat
+                .borrow()
+                .authors
+                .iter()
+                .find(|a| a.id == rev.author)
+                .map(|a| a.name.clone())
+                .unwrap_or_else(|| format!("{} {}", tr("Autor", "Author"), rev.author));
             let when = if rev.modified.is_empty() {
-                format!("Version {}", rev.id)
+                format!("Revision {}", rev.id)
             } else {
-                let day = crate::ui::time_day_hhmm(&rev.modified, 0);
-                format!("{day} {}", tr("Uhr", ""))
+                format!(
+                    "{}, {} {}",
+                    crate::ui::time_day_hhmm(&rev.modified, 0),
+                    tr("Uhr", ""),
+                    ""
+                )
+                .trim()
+                .to_string()
             };
-            let who = if rev.author > 0 {
-                format!("{when} · {}", tr("Autor", "Author"))
-            } else {
-                when
-            };
-            head.pack_start(&lbl(&who.trim(), "pica-acard-title"), true, true, 0);
-            card.pack_start(&head, false, false, 0);
-            let row = Box::new(Orientation::Horizontal, 6);
-            let compare = btn(&tr("Vergleichen", "Compare"), "pica-ghost");
+            inner.pack_start(
+                &lbl(&format!("{} · {}", author_name, when), "pica-hint"),
+                false,
+                false,
+                0,
+            );
+            if !rev.excerpt.trim().is_empty() {
+                let ex = lbl(&rev.excerpt, "pica-acard-meta");
+                ex.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                ex.set_max_width_chars(40);
+                inner.pack_start(&ex, false, false, 0);
+            }
+            card_btn.add(&inner);
             let app = self.clone();
             let rev_id = rev.id;
-            compare.connect_clicked(move |_| {
-                if app.compare_rev.get() == rev_id {
-                    app.compare_rev.set(0);
-                } else {
-                    app.compare_rev.set(rev_id);
-                }
+            card_btn.connect_clicked(move |_| {
+                app.compare_rev.set(rev_id);
                 app.refresh_tab();
             });
-            row.pack_start(&compare, false, false, 0);
-            if article.is_editable_content() && article.remote_id > 0 {
-                let restore = btn(&tr("Wiederherstellen", "Restore"), "pica-ghost");
-                let app = self.clone();
-                let rev_clone = rev.clone();
-                restore.connect_clicked(move |_| app.restore_revision(&rev_clone));
-                row.pack_start(&restore, false, false, 0);
-            }
-            card.pack_start(&row, false, false, 0);
-            if self.compare_rev.get() == rev.id {
-                let old_text = blocks::plain_text(&rev.content);
-                let ops = diff::diff_words(&old_text, &current_text);
-                let mut markup = String::from("<b>");
-                markup.push_str(&if english() { "Earlier version → current" } else { "Frühere Fassung → aktuell" });
-                markup.push_str("</b>\n");
-                for op in &ops {
-                    match op {
-                        diff::DiffOp::Equal(s) => {
-                            markup.push_str(&blocks::escape_html(s.trim_end()));
-                            markup.push(' ');
-                        }
-                        diff::DiffOp::Delete(s) => {
-                            markup.push_str(&format!(
-                                "<span foreground=\"#DC2626\" strikethrough=\"true\">{}</span> ",
-                                blocks::escape_html(s.trim_end())
-                            ));
-                        }
-                        diff::DiffOp::Insert(s) => {
-                            markup.push_str(&format!(
-                                "<span foreground=\"#15803D\">{}</span> ",
-                                blocks::escape_html(s.trim_end())
-                            ));
-                        }
-                    }
+            self.tab_box.pack_start(&card_btn, false, false, 0);
+        }
+        let sep = gtk::Separator::new(Orientation::Horizontal);
+        style(&sep, "pica-hairline");
+        self.tab_box.pack_start(&sep, false, false, 0);
+        let heading = if selected_id > 0 {
+            format!(
+                "{} {} {} {}",
+                tr("Vergleich: Revision", "Compare: revision"),
+                selected_id,
+                tr("mit dem aktuellen Entwurf", "with the current draft"),
+                ""
+            )
+            .trim()
+            .to_string()
+        } else {
+            tr("Wähle eine Revision für den Vergleich.", "Choose a revision for the comparison.").to_string()
+        };
+        self.tab_box.pack_start(&lbl(&heading, "pica-field-label"), false, false, 0);
+        if let Some(sel) = selected {
+            let legend = Box::new(Orientation::Horizontal, 12);
+            legend.pack_start(
+                &lbl(&format!("+ {}", tr("hinzugefügt", "added")), "pica-diff-added-label"),
+                false,
+                false,
+                0,
+            );
+            legend.pack_start(
+                &lbl(&format!("− {}", tr("entfernt", "removed")), "pica-diff-removed-label"),
+                false,
+                false,
+                0,
+            );
+            self.tab_box.pack_start(&legend, false, false, 0);
+            let current_text = blocks::plain_text(&blocks::serialize_blocks(&self.blocks.borrow()));
+            let old_text = blocks::plain_text(&sel.content);
+            let new_lines: Vec<&str> = current_text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let old_lines: Vec<&str> = old_text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            // Simple LCS line diff so each changed paragraph gets its own row.
+            let n = old_lines.len();
+            let m = new_lines.len();
+            let mut lcs = vec![vec![0usize; m + 1]; n + 1];
+            for i in (0..n).rev() {
+                for j in (0..m).rev() {
+                    lcs[i][j] = if old_lines[i] == new_lines[j] {
+                        lcs[i + 1][j + 1] + 1
+                    } else {
+                        lcs[i + 1][j].max(lcs[i][j + 1])
+                    };
                 }
-                let cmp = lbl("", "pica-acard-meta");
-                cmp.set_markup(&markup);
-                cmp.set_line_wrap(true);
-                cmp.set_margin_top(4);
-                card.pack_start(&cmp, false, false, 0);
             }
-            self.tab_box.pack_start(&card, false, false, 0);
+            let diff_box = Box::new(Orientation::Vertical, 3);
+            style(&diff_box, "pica-diff-box");
+            let mut add_row = |prefix: &str, text: &str, class: &str| {
+                let row = Box::new(Orientation::Horizontal, 0);
+                style(&row, "pica-diff-line");
+                if !class.is_empty() {
+                    style(&row, class);
+                }
+                let label = lbl(&format!("{} {}", prefix, text), "pica-diff-text");
+                label.set_line_wrap(true);
+                label.set_max_width_chars(36);
+                label.set_hexpand(true);
+                row.pack_start(&label, true, true, 0);
+                diff_box.pack_start(&row, false, false, 0);
+            };
+            let (mut i, mut j) = (0usize, 0usize);
+            while i < n && j < m {
+                if old_lines[i] == new_lines[j] {
+                    add_row(" ", old_lines[i], "context");
+                    i += 1;
+                    j += 1;
+                } else if lcs[i + 1][j] >= lcs[i][j + 1] {
+                    add_row("−", old_lines[i], "removed");
+                    i += 1;
+                } else {
+                    add_row("+", new_lines[j], "added");
+                    j += 1;
+                }
+            }
+            while i < n {
+                add_row("−", old_lines[i], "removed");
+                i += 1;
+            }
+            while j < m {
+                add_row("+", new_lines[j], "added");
+                j += 1;
+            }
+            self.tab_box.pack_start(&diff_box, false, false, 0);
+        } else {
+            self.tab_box.pack_start(
+                &lbl(
+                    &tr("Noch keine Revision ausgewählt.", "No revision selected yet."),
+                    "pica-empty",
+                ),
+                false,
+                false,
+                0,
+            );
         }
     }
 }
@@ -931,10 +1205,14 @@ impl App {
     }
 
     pub fn resolve_note_async(&self, note_id: i64) {
+        self.set_note_resolved_async(note_id, true);
+    }
+
+    pub fn set_note_resolved_async(&self, note_id: i64, resolved: bool) {
         if self.preview {
             for n in self.notes.borrow_mut().iter_mut() {
                 if n.id == note_id {
-                    n.resolved = true;
+                    n.resolved = resolved;
                 }
             }
             self.refresh_tab();
@@ -943,10 +1221,14 @@ impl App {
         let client = WpClient::clone(&self.client.borrow());
         let app = self.clone();
         spawn_result(
-            move || client.resolve_note(note_id, true),
+            move || client.resolve_note(note_id, resolved),
             move |result| {
                 match result {
-                    Ok(()) => app.set_status(&tr("Notiz erledigt", "Note resolved")),
+                    Ok(()) => app.set_status(&if resolved {
+                        tr("Notiz erledigt", "Note resolved")
+                    } else {
+                        tr("Notiz wieder geöffnet", "Note reopened")
+                    }),
                     Err(err) => app.set_status(&err.user_message(english())),
                 }
                 app.reload_notes_async();

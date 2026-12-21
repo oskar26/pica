@@ -154,6 +154,9 @@ pub struct Article {
     /// True when a core/footnotes block sits in the content.
     #[serde(default)]
     pub show_source_list: bool,
+    /// Explicit read-only flag for non-block layouts (for example Elementor).
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 impl Article {
@@ -167,7 +170,7 @@ impl Article {
 
     /// Published articles are read-only in Pica, as the concept requires.
     pub fn is_read_only(&self) -> bool {
-        self.status == "publish"
+        self.status == "publish" || self.read_only
     }
 
     /// WordPress block content starts with a block delimiter. Classic editor

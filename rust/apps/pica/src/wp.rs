@@ -154,6 +154,7 @@ pub struct MediaItem {
     pub title: String,
     pub width: i64,
     pub height: i64,
+    pub mime: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -529,6 +530,7 @@ pub fn parse_media(value: &Value) -> MediaItem {
             .to_string(),
         width: value.pointer("/media_details/width").and_then(Value::as_i64).unwrap_or(0),
         height: value.pointer("/media_details/height").and_then(Value::as_i64).unwrap_or(0),
+        mime: value.get("mime_type").and_then(Value::as_str).unwrap_or("").to_string(),
     }
 }
 
